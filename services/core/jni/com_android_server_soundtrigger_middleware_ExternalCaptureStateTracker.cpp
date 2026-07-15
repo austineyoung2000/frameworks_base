@@ -19,6 +19,7 @@
 #define LOG_TAG "ExternalCaptureStateTracker"
 
 #include "core_jni_helpers.h"
+#include <android-base/properties.h>
 #include <log/log.h>
 #include <media/AudioSystem.h>
 
@@ -72,7 +73,13 @@ void connect(JNIEnv* env, jobject obj) {
     sp<AudioSystem::CaptureStateListener> listener(new Listener(env, obj));
     status_t status =
         AudioSystem::registerSoundTriggerCaptureStateListener(listener);
-    LOG_ALWAYS_FATAL_IF(status != NO_ERROR);
+    if (android::base::GetProperty("ro.product.device", "") == "NX809J") {
+        ALOGE_IF(status != NO_ERROR,
+                 "NX809J: registerSoundTriggerCaptureStateListener failed (%d); continuing "
+                 "without SoundTrigger capture-state tracking", status);
+    } else {
+        LOG_ALWAYS_FATAL_IF(status != NO_ERROR);
+    }
 }
 
 const JNINativeMethod gMethods[] = {
