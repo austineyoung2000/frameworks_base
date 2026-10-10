@@ -7407,6 +7407,14 @@ public class AudioService extends IAudioService.Stub
         }
     }
 
+    private static boolean isCallModeHandler(SetModeDeathHandler h) {
+        final int mode = h.getMode();
+        return mode == AudioSystem.MODE_IN_CALL
+                || mode == AudioSystem.MODE_IN_COMMUNICATION
+                || mode == AudioSystem.MODE_CALL_REDIRECT
+                || mode == AudioSystem.MODE_COMMUNICATION_REDIRECT;
+    }
+
     @GuardedBy("mDeviceBroker.mSetModeLock")
     private SetModeDeathHandler getAudioModeOwnerHandler() {
         // The Audio mode owner is:
@@ -7416,6 +7424,7 @@ public class AudioService extends IAudioService.Stub
         SetModeDeathHandler modeOwner = null;
         SetModeDeathHandler privilegedModeOwner = null;
         SetModeDeathHandler assistantModeOwner = null;
+        final boolean nx809j = "NX809J".equals(SystemProperties.get("ro.product.device"));
         for (SetModeDeathHandler h : mSetModeDeathHandlers) {
             if (h.isActive()) {
                 // privileged apps are always active
@@ -7425,8 +7434,12 @@ public class AudioService extends IAudioService.Stub
                         privilegedModeOwner = h;
                     }
                 } else {
+                    // NX809J: keep an active VoIP call's route against a newer
+                    // non-call mode request. Other products keep newest-active behavior.
                     if (modeOwner == null
-                            || h.getUpdateTime() > modeOwner.getUpdateTime()) {
+                            || (nx809j && isCallModeHandler(h) && !isCallModeHandler(modeOwner))
+                            || ((!nx809j || isCallModeHandler(h) == isCallModeHandler(modeOwner))
+                                    && h.getUpdateTime() > modeOwner.getUpdateTime())) {
                         modeOwner = h;
                     }
                 }
