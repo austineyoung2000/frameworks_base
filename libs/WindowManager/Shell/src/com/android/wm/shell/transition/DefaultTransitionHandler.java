@@ -1123,7 +1123,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
         boolean hasEligible = false;
         for (TransitionInfo.Change change : info.getChanges()) {
             if (isRrAppChange(info, change)) {
-                if (!isRrAppOption(change.getAnimationOptions())) return false;
+                if (!isRrAppOption(change)) return false;
                 hasEligible = true;
             }
         }
@@ -1150,7 +1150,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
         if (mTransitionAnimationScaleSetting == 0f || isAnimationsDisabledForAnyDisplay(info)
                 || TransitionUtil.isAllNoAnimation(info) || TransitionUtil.isAllStationary(info)
                 || TransitionUtil.isDreamTransition(info)) return null;
-        RrHomeTransition home = RrHomeTransition.find(info);
+        RrHomeTransition home = RrHomeTransition.find(info, this::isRrAppOption);
         return home != null && RrAnimationStyle.style(mContext,
                 RrAnimationStyle.windowKey(home.opening), UserHandle.USER_CURRENT)
                 != RrAnimationStyle.DEFAULT ? home : null;
@@ -1172,28 +1172,53 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                         : change.getActivityComponent() != null);
     }
 
-    private static boolean isRrAppOption(@Nullable TransitionInfo.AnimationOptions options) {
+    private boolean isRrAppOption(TransitionInfo.Change change) {
+        final TransitionInfo.AnimationOptions options = change.getAnimationOptions();
         if (options == null) return true;
         final int type = options.getType();
-        // Resource overrides explicitly supplied by an app, shared elements, cross-profile
-        // and thumbnail transitions remain owned by that app or specialized system handler.
-        if (type == ANIM_CUSTOM) return "android".equals(options.getPackageName());
-        return (type == ANIM_NONE || type == ANIM_DEFAULT || type == ANIM_FROM_STYLE
-                || type == ANIM_SCALE_UP || type == ANIM_CLIP_REVEAL
-                || type == ANIM_REMOTE_ANIMATION)
-                && options.getCustomActivityTransition(true) == null
-                && options.getCustomActivityTransition(false) == null;
+        final boolean customActivity = options.getCustomActivityTransition(true) != null
+                || options.getCustomActivityTransition(false) != null;
+        // The ROM's preinstalled apps participate even when they supply custom window resources.
+        // Preserve explicit user-installed app overrides and shared-element/thumbnail transitions.
+        if (type == ANIM_CUSTOM) return isRrSystemWindowOwner(change, options);
+        final boolean ordinary = type == ANIM_NONE || type == ANIM_DEFAULT
+                || type == ANIM_FROM_STYLE || type == ANIM_SCALE_UP
+                || type == ANIM_CLIP_REVEAL || type == ANIM_REMOTE_ANIMATION;
+        return ordinary && (!customActivity || isRrSystemWindowOwner(change, options));
+    }
+
+    private boolean isRrSystemWindowOwner(TransitionInfo.Change change,
+            TransitionInfo.AnimationOptions options) {
+        String packageName = options.getPackageName();
+        if ("android".equals(packageName)) return true;
+        final android.app.ActivityManager.RunningTaskInfo task = change.getTaskInfo();
+        android.content.ComponentName component = change.getActivityComponent();
+        if (component == null && task != null) component = task.topActivity;
+        // Attribute the override to the originating app when available, not an arbitrary
+        // resource package supplied by a user-installed activity.
+        if (component != null) packageName = component.getPackageName();
+        if ("android".equals(packageName)) return true;
+        if (packageName == null || packageName.isEmpty()) return false;
+        try {
+            final android.content.pm.ApplicationInfo app = mContext.getPackageManager()
+                    .getApplicationInfoAsUser(packageName, 0,
+                            task == null ? android.app.ActivityManager.getCurrentUser() : task.userId);
+            return (app.flags & (android.content.pm.ApplicationInfo.FLAG_SYSTEM
+                    | android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
+        } catch (android.content.pm.PackageManager.NameNotFoundException
+                | IllegalArgumentException | SecurityException e) {
+            return false;
+        }
     }
 
     /** Destructive effects on forward navigation shatter/dissolve the old page over the new one. */
-    private static boolean hasRrOpeningPair(TransitionInfo info, TransitionInfo.Change change) {
+    private boolean hasRrOpeningPair(TransitionInfo info, TransitionInfo.Change change) {
         TransitionInfo.Change opening = null;
         TransitionInfo.Change closing = null;
         for (TransitionInfo.Change candidate : info.getChanges()) {
             if (candidate.hasFlags(TransitionInfo.FLAGS_IS_NON_APP_WINDOW)) continue;
             if (!isRrAppChange(info, candidate)) return false;
-            final TransitionInfo.AnimationOptions options = candidate.getAnimationOptions();
-            if (!isRrAppOption(options)) return false;
+            if (!isRrAppOption(candidate)) return false;
             if (TransitionUtil.isOpeningType(candidate.getMode())) {
                 if (opening != null) return false;
                 opening = candidate;
@@ -1213,12 +1238,12 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
     @Nullable
     private Animation loadRrWindowAnimation(int type, TransitionInfo info,
             TransitionInfo.Change change, boolean isDreamTransition) {
-        if (!canApplyRrWindowAnimation(info) || !isRrAppOption(change.getAnimationOptions())
+        if (!canApplyRrWindowAnimation(info) || !isRrAppOption(change)
                 || isDreamTransition || !TransitionUtil.isOpenOrCloseMode(type)
                 || !isRrAppChange(info, change)) return null;
 
         for (TransitionInfo.Change other : info.getChanges()) {
-            if (isRrAppChange(info, other) && !isRrAppOption(other.getAnimationOptions())) {
+            if (isRrAppChange(info, other) && !isRrAppOption(other)) {
                 return null;
             }
         }

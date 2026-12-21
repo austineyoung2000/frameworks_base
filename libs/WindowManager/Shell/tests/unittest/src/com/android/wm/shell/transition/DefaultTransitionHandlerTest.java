@@ -628,6 +628,20 @@ public class DefaultTransitionHandlerTest extends ShellTestCase {
     }
 
     @Test
+    public void rrHomeReturn_respectsWindowOptionOwnershipPolicy() {
+        RunningTaskInfo home = createTaskInfo(20);
+        home.topActivityType = ACTIVITY_TYPE_HOME;
+        home.configuration.windowConfiguration.setActivityType(ACTIVITY_TYPE_HOME);
+        TransitionInfo.Change launcher = new ChangeBuilder(home, TRANSIT_TO_FRONT).build();
+        TransitionInfo.Change app = new ChangeBuilder(createTaskInfo(21), TRANSIT_CLOSE).build();
+        TransitionInfo info = new TransitionInfoBuilder(TRANSIT_TO_FRONT)
+                .addChange(launcher).addChange(app).build();
+        assertNotNull(RrHomeTransition.find(info, change -> true));
+        assertNull(RrHomeTransition.find(info, change -> change != app));
+        assertNull(RrHomeTransition.find(info, change -> change != launcher));
+    }
+
+    @Test
     public void rrHomeReturn_rejectsSpecialTransitions() {
         RunningTaskInfo home = createTaskInfo(20);
         home.topActivityType = ACTIVITY_TYPE_HOME;

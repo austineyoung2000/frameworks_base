@@ -32,6 +32,8 @@ import android.window.TransitionInfo;
 
 import com.android.wm.shell.shared.TransitionUtil;
 
+import java.util.function.Predicate;
+
 /** Identifies a normal fullscreen app <-> Home exchange, not a Recents gesture. */
 final class RrHomeTransition {
     final TransitionInfo.Change home;
@@ -55,6 +57,12 @@ final class RrHomeTransition {
 
     @Nullable
     static RrHomeTransition find(TransitionInfo info) {
+        return find(info, change -> isOrdinaryOption(change.getAnimationOptions()));
+    }
+
+    @Nullable
+    static RrHomeTransition find(TransitionInfo info,
+            Predicate<TransitionInfo.Change> acceptsWindowOptions) {
         final int type = info.getType();
         if (type != TRANSIT_OPEN && type != TRANSIT_CLOSE && type != TRANSIT_TO_FRONT
                 && type != TRANSIT_TO_BACK) return null;
@@ -83,7 +91,7 @@ final class RrHomeTransition {
                             | TransitionInfo.FLAG_TASK_LAUNCHING_BEHIND
                             | TransitionInfo.FLAG_ALWAYS_ON_TOP)
                     || !TransitionUtil.isOpenOrCloseMode(change.getMode())
-                    || !isOrdinaryOption(change.getAnimationOptions())) return null;
+                    || !acceptsWindowOptions.test(change)) return null;
 
             if (task.getActivityType() == ACTIVITY_TYPE_HOME) {
                 // The launcher may be translucent because its wallpaper is separate.
