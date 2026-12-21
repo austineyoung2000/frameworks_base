@@ -58,6 +58,7 @@ public final class RrAnimationStyle {
     public static final int MIN_SPEED = 50;
     public static final int MAX_SPEED = 150;
     public static final int DEFAULT_SPEED = 100;
+    public static final long WINDOW_DURATION_MS = 400;
 
     private static final OvershootInterpolator BOUNCE_INTERPOLATOR =
             new OvershootInterpolator(1.2f);
@@ -468,7 +469,7 @@ public final class RrAnimationStyle {
     /** Surface-safe affine effects (no perspective matrix on SurfaceControl). */
     public static Animation windowAnimation(int style, boolean enter, int speed) {
         AnimationSet set = new AnimationSet(false);
-        long duration = duration(300, speed);
+        long duration = duration(WINDOW_DURATION_MS, speed);
         Animation alpha = new AlphaAnimation(enter ? 0f : 1f, enter ? 1f : 0f);
         alpha.setInterpolator(enter ? new DecelerateInterpolator()
                 : new AccelerateInterpolator());
@@ -512,7 +513,7 @@ public final class RrAnimationStyle {
     /** Keep the background activity opaque while the foreground is animated. */
     public static Animation stationaryWindow(int speed) {
         Animation animation = new AlphaAnimation(1f, 1f);
-        animation.setDuration(duration(300, speed));
+        animation.setDuration(duration(WINDOW_DURATION_MS, speed));
         return animation;
     }
 
@@ -534,6 +535,11 @@ public final class RrAnimationStyle {
         }
         view.setScaleX(style == FLIP ? 1f - 0.88f * hidden : scale);
         view.setScaleY(scale);
+    }
+
+    /** Fracture and Pixel Dissolve reveal the destination by breaking apart the old page. */
+    public static boolean destroysOutgoingWindow(int style) {
+        return style == FRACTURE || style == PIXEL_DISSOLVE;
     }
 
     public static boolean isSurfaceStyle(int style) {

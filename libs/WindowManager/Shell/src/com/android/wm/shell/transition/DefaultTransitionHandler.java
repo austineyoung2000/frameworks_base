@@ -629,6 +629,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                     finishTransaction.setEdgeExtensionEffect(change.getLeash(), /* edge */ 0);
                 }
 
+                SurfaceControl effectParent = animRoot.getLeash();
                 if (isActivity && !isActivityLevel
                         && !mRotator.isRotated(change)) {
                     // At this point, this is an independent activity change in a non-activity
@@ -650,7 +651,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                     startTransaction.setPosition(change.getLeash(), 0, 0);
                     animRelOffset.set(0, 0);
                     finishTransaction.reparent(leash, null);
-                    leash.release();
+                    effectParent = leash;
                 }
 
                 WindowAnimation winAnim = buildWindowAnimation(a, change, change.getLeash(),
@@ -660,11 +661,19 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                                 ? mRoundedContentBounds.forDisplay(change.getEndDisplayId())
                                 : null);
                 if (a instanceof RrPixelDissolve pixels && !mRotator.isRotated(change)
-                        && (isTask || (isActivity && isActivityLevel))) {
-                    pixels.prepare(change.getLeash(), animRoot.getLeash(), clipRect,
+                        && (isTask || isActivity)) {
+                    if (!pixels.isEntering() && TransitionUtil.isOpeningType(type)) {
+                        // For forward Fracture/Pixel Dissolve put the old page above the
+                        // destination. The normal CLOSE ordering already does this on back.
+                        startTransaction.setLayer(effectParent == animRoot.getLeash()
+                                ? change.getLeash() : effectParent,
+                                2 * info.getChanges().size() + 1);
+                    }
+                    pixels.prepare(change.getLeash(), effectParent, clipRect,
                             animRelOffset, startTransaction, finishTransaction,
                             winAnim.getAnimator(), mAnimExecutor);
                 }
+                if (effectParent != animRoot.getLeash()) effectParent.release();
                 animations.add(winAnim);
 
                 final TransitionInfo.AnimationOptions options = change.getAnimationOptions();
@@ -1007,6 +1016,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
             @NonNull TransitionInfo info, @NonNull TransitionInfo.Change change,
             int wallpaperTransit, boolean isDreamTransition) {
         Animation a;
+        Animation rrAnimation;
 
         final int flags = info.getFlags();
         final int changeMode = change.getMode();
@@ -1037,6 +1047,9 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
             return null;
         } else if (type == TRANSIT_RELAUNCH) {
             a = mTransitionAnimation.createRelaunchAnimation(endBounds, mInsets, endBounds);
+        } else if ((rrAnimation = loadRrWindowAnimation(type, info, change,
+                wallpaperTransit, isDreamTransition, overrideType)) != null) {
+            a = rrAnimation;
         } else if (overrideType == ANIM_CUSTOM
                 && (!isTask || options.getOverrideTaskTransition())) {
             a = mTransitionAnimation.loadAnimationRes(options.getPackageName(), enter
@@ -1064,43 +1077,6 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
         } else {
             a = loadAttributeAnimation(
                     type, info, change, wallpaperTransit, mTransitionAnimation, isDreamTransition);
-            // Override only ordinary default app transitions. Leave explicit app animation
-            // options, wallpaper, dream, split/freeform and system transitions alone.
-            final boolean defaultStyle = overrideType == ANIM_NONE
-                    || (overrideType == ANIM_FROM_STYLE && (isTask
-                    || ((options.getAnimations() >>> 24) == 0x01
-                    && options.getCustomActivityTransition(true) == null
-                    && options.getCustomActivityTransition(false) == null)));
-            if (a != null && defaultStyle && !isDreamTransition
-                    && wallpaperTransit == WALLPAPER_TRANSITION_NONE
-                    && TransitionUtil.isOpenOrCloseMode(type)
-                    && TransitionUtil.isOpenOrCloseMode(changeMode)
-                    && !change.hasFlags(TransitionInfo.FLAGS_IS_NON_APP_WINDOW | FLAG_IS_DISPLAY
-                            | FLAG_IN_TASK_WITH_EMBEDDED_ACTIVITY | FLAG_TRANSLUCENT
-                            | TransitionInfo.FLAG_NO_ANIMATION | TransitionInfo.FLAG_BACK_GESTURE_ANIMATED)
-                    && (!isTask || change.getTaskInfo().configuration.windowConfiguration
-                            .getWindowingMode() == android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN)) {
-                // Both foreground and background changes use the overall transition direction.
-                final int style = RrAnimationStyle.style(mContext,
-                        RrAnimationStyle.windowKey(isOpeningType), UserHandle.USER_CURRENT);
-                if (style != RrAnimationStyle.DEFAULT) {
-                    final int speed = RrAnimationStyle.speed(mContext,
-                            RrAnimationStyle.WINDOW_SPEED, UserHandle.USER_CURRENT);
-                    if (enter != isOpeningType) {
-                        a = RrAnimationStyle.stationaryWindow(speed);
-                    } else if (RrAnimationStyle.isSurfaceStyle(style)) {
-                        int accent = (style == RrAnimationStyle.GRAVITY_WELL
-                                || style == RrAnimationStyle.PRISM_SHIFT
-                                || style == RrAnimationStyle.DOMINO
-                                || style == RrAnimationStyle.INK_BLEED
-                                || style == RrAnimationStyle.TIME_ECHO)
-                                ? RrAnimationStyle.gravityAccent(mContext) : 0;
-                        a = new RrPixelDissolve(enter, speed, style, accent);
-                    } else {
-                        a = RrAnimationStyle.windowAnimation(style, enter, speed);
-                    }
-                }
-            }
         }
 
         if (a != null) {
@@ -1114,6 +1090,85 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
             a.scaleCurrentDuration(mTransitionAnimationScaleSetting);
         }
         return a;
+    }
+
+    /** Only replace ordinary full-screen activity/task transitions. */
+    private static boolean isRrAppChange(TransitionInfo info, TransitionInfo.Change change) {
+        return TransitionInfo.isIndependent(change, info)
+                && TransitionUtil.isOpenOrCloseMode(change.getMode())
+                && !change.hasFlags(TransitionInfo.FLAGS_IS_NON_APP_WINDOW | FLAG_IS_DISPLAY
+                        | FLAG_IN_TASK_WITH_EMBEDDED_ACTIVITY | FLAG_TRANSLUCENT
+                        | FLAG_IS_VOICE_INTERACTION | FLAG_STARTING_WINDOW_TRANSFER_RECIPIENT
+                        | TransitionInfo.FLAG_NO_ANIMATION | TransitionInfo.FLAG_BACK_GESTURE_ANIMATED)
+                && !change.isCrossDisplay()
+                && change.getStartRotation() == change.getEndRotation()
+                && (change.getTaskInfo() != null
+                        ? change.getTaskInfo().configuration.windowConfiguration.getWindowingMode()
+                                == android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
+                        : change.getActivityComponent() != null);
+    }
+
+    private static boolean isRrAppOption(int type) {
+        // Android theme/scale/clip animations are cosmetic. Keep shared element,
+        // cross-profile and thumbnail transitions on their specialized paths.
+        return type == ANIM_NONE || type == ANIM_FROM_STYLE || type == ANIM_CUSTOM
+                || type == ANIM_SCALE_UP || type == ANIM_CLIP_REVEAL;
+    }
+
+    /** Destructive effects on forward navigation shatter/dissolve the old page over the new one. */
+    private static boolean hasRrOpeningPair(TransitionInfo info, TransitionInfo.Change change) {
+        TransitionInfo.Change opening = null;
+        TransitionInfo.Change closing = null;
+        for (TransitionInfo.Change candidate : info.getChanges()) {
+            if (candidate.hasFlags(TransitionInfo.FLAGS_IS_NON_APP_WINDOW)) continue;
+            if (!isRrAppChange(info, candidate)) return false;
+            final TransitionInfo.AnimationOptions options = candidate.getAnimationOptions();
+            if (!isRrAppOption(options == null ? ANIM_NONE : options.getType())) return false;
+            if (TransitionUtil.isOpeningType(candidate.getMode())) {
+                if (opening != null) return false;
+                opening = candidate;
+            } else {
+                if (closing != null) return false;
+                closing = candidate;
+            }
+        }
+        return opening != null && closing != null
+                && opening.getEndDisplayId() == closing.getEndDisplayId()
+                && TransitionUtil.rootIndexFor(opening, info)
+                        == TransitionUtil.rootIndexFor(closing, info)
+                && (change == opening || change == closing)
+                && opening.getEndAbsBounds().equals(closing.getStartAbsBounds());
+    }
+
+    @Nullable
+    private Animation loadRrWindowAnimation(int type, TransitionInfo info,
+            TransitionInfo.Change change, int wallpaperTransit, boolean isDreamTransition,
+            int overrideType) {
+        if (!isRrAppOption(overrideType) || isDreamTransition
+                || wallpaperTransit != WALLPAPER_TRANSITION_NONE
+                || !TransitionUtil.isOpenOrCloseMode(type)
+                || !isRrAppChange(info, change)) return null;
+
+        final boolean opening = TransitionUtil.isOpeningType(type);
+        final boolean enteringChange = TransitionUtil.isOpeningType(change.getMode());
+        final int style = RrAnimationStyle.style(mContext,
+                RrAnimationStyle.windowKey(opening), UserHandle.USER_CURRENT);
+        if (style == RrAnimationStyle.DEFAULT) return null;
+        final int speed = RrAnimationStyle.speed(mContext,
+                RrAnimationStyle.WINDOW_SPEED, UserHandle.USER_CURRENT);
+        final boolean destroyOutgoing = opening && RrAnimationStyle.destroysOutgoingWindow(style)
+                && hasRrOpeningPair(info, change);
+        final boolean foreground = destroyOutgoing ? !enteringChange : enteringChange == opening;
+        if (!foreground) return RrAnimationStyle.stationaryWindow(speed);
+        if (RrAnimationStyle.isSurfaceStyle(style)) {
+            int accent = (style == RrAnimationStyle.GRAVITY_WELL
+                    || style == RrAnimationStyle.PRISM_SHIFT
+                    || style == RrAnimationStyle.DOMINO || style == RrAnimationStyle.INK_BLEED
+                    || style == RrAnimationStyle.TIME_ECHO)
+                    ? RrAnimationStyle.gravityAccent(mContext) : 0;
+            return new RrPixelDissolve(enteringChange, speed, style, accent);
+        }
+        return RrAnimationStyle.windowAnimation(style, enteringChange, speed);
     }
 
     private Optional<WindowAnimation> attachThumbnail(

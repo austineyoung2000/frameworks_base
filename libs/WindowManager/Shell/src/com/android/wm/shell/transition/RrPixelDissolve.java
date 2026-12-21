@@ -31,6 +31,9 @@ import java.util.concurrent.Executor;
 /** A short-lived, masked copy of the foreground layer. The live leash supplies the fade fallback. */
 final class RrPixelDissolve extends AlphaAnimation {
     private static final String TAG = "RrPixelDissolve";
+    // Allow the transition's new leash hierarchy to commit and the initial buffer to arrive.
+    // This is preparation time, not part of the user-selected effect duration.
+    private static final long CAPTURE_PREPARE_MS = 96;
     private final boolean mEnter;
     private final int mStyle;
     private final int mAccent;
@@ -48,7 +51,11 @@ final class RrPixelDissolve extends AlphaAnimation {
         mStyle = style;
         mAccent = accent;
         setInterpolator(new LinearInterpolator());
-        setDuration(RrAnimationStyle.duration(300, speed));
+        setDuration(RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, speed));
+    }
+
+    boolean isEntering() {
+        return mEnter;
     }
 
     void prepare(SurfaceControl leash, SurfaceControl root, Rect crop, Point offset,
@@ -62,25 +69,35 @@ final class RrPixelDissolve extends AlphaAnimation {
             @Override public void onAnimationCancel(Animator animation) { release(); }
         });
         try {
-            // Never request secure or protected pixels. Only the changing app, never the display.
-            final var args = new ScreenCaptureInternal.LayerCaptureArgs.Builder(leash)
-                    .setChildrenOnly(true)
-                    .setSourceCrop(crop)
-                    .setSecureContentPolicy(ScreenCaptureParams.SECURE_CONTENT_POLICY_THROW_EXCEPTION)
-                    .setProtectedContentPolicy(
-                            ScreenCaptureParams.PROTECTED_CONTENT_POLICY_THROW_EXCEPTION)
-                    .build();
             mOverlay = new SurfaceControl.Builder().setName(TAG).setParent(root)
                     .setBufferSize(w, h).setFormat(PixelFormat.RGBA_8888)
                     .setOpaque(false).setHidden(true).build();
             finish.reparent(mOverlay, null);
             start.setRelativeLayer(mOverlay, leash, 1).setPosition(mOverlay, offset.x, offset.y);
             start.setAlpha(leash, mEnter ? 0f : 1f);
-            // Deliver once on the animation thread. Never wait for SurfaceFlinger on Shell main.
-            int result = ScreenCaptureInternal.captureLayers(args,
-                    new ScreenCaptureInternal.ScreenCaptureListener((shot, status) ->
-                            animationExecutor.execute(() -> receive(shot, status, w, h))));
-            if (result != 0) mFailed = true;
+            animator.setStartDelay(CAPTURE_PREPARE_MS);
+            // The leash is assembled by start; capturing before that transaction commits can
+            // grab a stale or empty page. Never block the Shell main or animation thread.
+            start.addTransactionCommittedListener(animationExecutor, () -> {
+                if (mClosed || mFailed) return;
+                try {
+                    // Never request secure or protected pixels. Only the changing app, never the display.
+                    final var args = new ScreenCaptureInternal.LayerCaptureArgs.Builder(leash)
+                            .setChildrenOnly(true)
+                            .setSourceCrop(crop)
+                            .setSecureContentPolicy(ScreenCaptureParams.SECURE_CONTENT_POLICY_THROW_EXCEPTION)
+                            .setProtectedContentPolicy(
+                                    ScreenCaptureParams.PROTECTED_CONTENT_POLICY_THROW_EXCEPTION)
+                            .build();
+                    int result = ScreenCaptureInternal.captureLayers(args,
+                            new ScreenCaptureInternal.ScreenCaptureListener((shot, status) ->
+                                    animationExecutor.execute(() -> receive(shot, status, w, h))));
+                    if (result != 0) mFailed = true;
+                } catch (RuntimeException e) {
+                    mFailed = true;
+                    Log.w(TAG, "Using window fade: capture failed", e);
+                }
+            });
         } catch (RuntimeException e) {
             mFailed = true;
             Log.w(TAG, "Using window fade", e);
@@ -129,6 +146,8 @@ final class RrPixelDissolve extends AlphaAnimation {
                 mPaint.setShader(mMask);
             }
             mSurface = new Surface(mOverlay);
+            // Queue an initial buffer while the overlay is hidden, before hiding the live leash.
+            drawMask(mEnter ? 0f : 1f);
         } catch (RuntimeException e) {
             mFailed = true;
             Log.w(TAG, "Cannot prepare mask", e);
@@ -144,26 +163,17 @@ final class RrPixelDissolve extends AlphaAnimation {
             return visibility;
         }
         if (mSurface == null) {
-            // A late capture must not replace a fade already in progress.
-            if (progress >= 0.12f) {
+            // Once playback has begun, stay on the fallback instead of switching from a
+            // partially played fade to a late screenshot. The preparation delay is fixed,
+            // so even the fastest setting receives the same capture budget.
+            if (progress > 0f) {
                 mFailed = true;
-                return visibility;
+                Log.d(TAG, "Using window fade: capture not ready");
             }
-            return mEnter ? 0f : 1f;
+            return visibility;
         }
         try {
-            Canvas canvas = mSurface.lockHardwareCanvas();
-            try {
-                canvas.drawColor(0, PorterDuff.Mode.CLEAR);
-                if (mFracture != null) {
-                    mFracture.draw(canvas, visibility);
-                } else {
-                    mMask.setFloatUniform("visibility", visibility);
-                    canvas.drawPaint(mPaint);
-                }
-            } finally {
-                mSurface.unlockCanvasAndPost(canvas);
-            }
+            drawMask(visibility);
             transaction.show(mOverlay);
             return 0f;
         } catch (RuntimeException e) {
@@ -171,6 +181,21 @@ final class RrPixelDissolve extends AlphaAnimation {
             mFailed = true;
             Log.w(TAG, "Cannot draw mask", e);
             return visibility;
+        }
+    }
+
+    private void drawMask(float visibility) {
+        Canvas canvas = mSurface.lockHardwareCanvas();
+        try {
+            canvas.drawColor(0, PorterDuff.Mode.CLEAR);
+            if (mFracture != null) {
+                mFracture.draw(canvas, visibility);
+            } else {
+                mMask.setFloatUniform("visibility", visibility);
+                canvas.drawPaint(mPaint);
+            }
+        } finally {
+            mSurface.unlockCanvasAndPost(canvas);
         }
     }
 
