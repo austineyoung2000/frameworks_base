@@ -6,10 +6,13 @@ package com.android.internal.policy;
 
 import android.animation.Animator;
 import android.animation.AnimatorSet;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ObjectAnimator;
 import android.animation.StateListAnimator;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.RenderEffect;
+import android.graphics.RuntimeShader;
 import android.os.Binder;
 import android.provider.Settings;
 import android.view.View;
@@ -61,9 +64,14 @@ public final class RrAnimationStyle {
 
     public static int style(Context context, String key, int userId) {
         int value = read(context, key, DEFAULT, userId);
-        if (WINDOW.equals(key) && (value == PIXEL_DISSOLVE || value == FRACTURE
-                || value == LIQUID_PEEL || value == GRAVITY_WELL || value == PRISM_SHIFT
-                || value == DOMINO || value == INK_BLEED)) return value;
+        return validatedStyle(key, value);
+    }
+
+    static int validatedStyle(String key, int value) {
+        if (isSurfaceStyle(value)) {
+            return WINDOW.equals(key) || TOAST_IN.equals(key) || TOAST_OUT.equals(key)
+                    || POWER_IN.equals(key) || POWER_OUT.equals(key) ? value : DEFAULT;
+        }
         if (value < DEFAULT || value > BOUNCE) return DEFAULT;
         if ((TOAST_IN.equals(key) || TOAST_OUT.equals(key))
                 && (value == ROTATION || value == FLIP)) return DEFAULT;
@@ -454,10 +462,133 @@ public final class RrAnimationStyle {
         view.setScaleY(scale);
     }
 
+    public static boolean isSurfaceStyle(int style) {
+        return style >= PIXEL_DISSOLVE && style <= INK_BLEED;
+    }
+
+    // Use the live view as the shader input. Toast roots have no parent overlay and
+    // drawing a hardware-backed icon into a software bitmap can fail.
+    private static RuntimeShader viewFractureMask() {
+        return new RuntimeShader(
+                "uniform shader page; "
+                + "uniform float2 size; "
+                + "uniform float visibility; "
+                + "half4 shard(float2 pt, float2 id, float2 grid, float side) { "
+                + "    float2 center = (id + side/3.) / grid; "
+                + "    float seed = fract(dot(id,float2(.387,.731))+.423*side); "
+                + "    float2 delta = center - float2(.46,.44); "
+                + "    float delay = .32*length(delta)+.06*seed; "
+                + "    float u = clamp((1.-visibility-delay)/(1.-delay),0.,1.); "
+                + "    float spin = (seed-.5)*3.9*u; "
+                + "    float2 p = pt-center-delta*u*sqrt(u)*1.7; "
+                + "    float2 q = float2(dot(p,float2(cos(spin),sin(spin))), "
+                + "                      dot(p,float2(-sin(spin),cos(spin)))); "
+                + "    q /= float2(max(.08,cos(u*(.8+seed))),1.)*(1.-.45*u); "
+                + "    float2 uv = center+q; "
+                + "    float2 cell = uv*grid-id; "
+                + "    if (side > 1.) cell = 1.-cell; "
+                + "    float edge = min(min(cell.x,cell.y),1.-cell.x-cell.y); "
+                + "    if (edge < 0.) return half4(0.); "
+                + "    half4 color = page.eval(uv*size); "
+                + "    float rim = (1.-smoothstep(0.,.024,edge))*min(1.,8.*u); "
+                + "    color.rgb = mix(color.rgb,half3(color.a),half(.8*rim)); "
+                + "    return color*half(1.-smoothstep(.6,1.,u)); "
+                + "} "
+                + "half4 main(float2 xy) { "
+                + "    if (visibility <= 0.) return half4(0.); "
+                + "    if (visibility >= 1.) return page.eval(xy); "
+                + "    float2 grid = size.x > size.y ? float2(6.,4.) : float2(4.,6.); "
+                + "    float2 pt = xy/size; "
+                + "    float2 id = floor(pt*grid); "
+                + "    half4 a = shard(pt,id,grid,1.); "
+                + "    return a + (1.-a.a)*shard(pt,id,grid,2.); "
+                + "}");
+    }
+
+    private static RuntimeShader viewMask(View view, int style) {
+        switch (style) {
+            case PIXEL_DISSOLVE: return pixelMask();
+            case FRACTURE: return viewFractureMask();
+            case LIQUID_PEEL: return liquidPeelMask();
+        }
+        int accent = gravityAccent(view.getContext());
+        switch (style) {
+            case GRAVITY_WELL: return gravityWellMask(accent);
+            case PRISM_SHIFT: return prismShiftMask(accent);
+            case DOMINO: return dominoMask(accent);
+            case INK_BLEED: return inkBleedMask(accent);
+            default: throw new IllegalArgumentException("Unknown view animation " + style);
+        }
+    }
+
+    /** Bind to the host animator so dismissal, dimming and cancellation stay synchronized. */
+    public static void bindViewMask(ValueAnimator animator, View view, int style, boolean enter) {
+        class Mask extends AnimatorListenerAdapter implements ValueAnimator.AnimatorUpdateListener {
+            private RuntimeShader mMask;
+            private boolean mFailed;
+            private int mWidth, mHeight;
+
+            @Override
+            public void onAnimationStart(Animator animation) {
+                mFailed = false;
+                view.setAlpha(enter ? 0f : 1f);
+            }
+
+            @Override
+            public void onAnimationUpdate(ValueAnimator animation) {
+                float p = animation.getAnimatedFraction();
+                float visibility = enter ? p : 1f - p;
+                // ToastUI can start before addView. Wait for a measured animation frame.
+                int w = view.getWidth();
+                int h = view.getHeight();
+                if (mFailed || w == 0 || h == 0 || !view.isHardwareAccelerated()) {
+                    view.setAlpha(visibility);
+                    return;
+                }
+                try {
+                    if (mMask == null) mMask = viewMask(view, style);
+                    if (w != mWidth || h != mHeight) {
+                        mMask.setFloatUniform("size", w, h);
+                        mWidth = w;
+                        mHeight = h;
+                    }
+                    mMask.setFloatUniform("visibility", visibility);
+                    view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(mMask, "page"));
+                    view.setAlpha(1f);
+                } catch (RuntimeException e) {
+                    mFailed = true;
+                    clear();
+                    view.setAlpha(visibility);
+                    android.util.Log.w("RrAnimationStyle", "Using view fade for " + style, e);
+                }
+            }
+
+            private void clear() {
+                if (mMask != null) view.setRenderEffect(null);
+                mMask = null;
+                mWidth = mHeight = 0;
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                clear();
+                view.setAlpha(enter ? 1f : 0f);
+            }
+        }
+        Mask mask = new Mask();
+        animator.addListener(mask);
+        animator.addUpdateListener(mask);
+    }
+
     public static Animator viewAnimator(View view, int style, boolean enter, long duration,
             float slidePx) {
         ValueAnimator animator = ValueAnimator.ofFloat(enter ? 0f : 1f, enter ? 1f : 0f);
         animator.setDuration(duration);
+        if (isSurfaceStyle(style)) {
+            animator.setInterpolator(new android.view.animation.LinearInterpolator());
+            bindViewMask(animator, view, style, enter);
+            return animator;
+        }
         animator.setInterpolator(enter ? new DecelerateInterpolator()
                 : new AccelerateInterpolator());
         animator.addUpdateListener(value -> applyViewProgress(view, style,
