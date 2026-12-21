@@ -25,15 +25,14 @@ import android.window.ScreenCaptureInternal;
 
 import com.android.internal.policy.RrAnimationStyle;
 import com.android.internal.policy.RrFracture;
-
-import java.util.concurrent.Executor;
+import com.android.wm.shell.common.ShellExecutor;
 
 /** A short-lived, masked copy of the foreground layer. The live leash supplies the fade fallback. */
 final class RrPixelDissolve extends AlphaAnimation {
     private static final String TAG = "RrPixelDissolve";
-    // Allow the transition's new leash hierarchy to commit and the initial buffer to arrive.
-    // This is preparation time, not part of the user-selected effect duration.
-    private static final long CAPTURE_PREPARE_MS = 96;
+    // Wait for the first rendered mask, not a fixed number of frames. Preparation is separate
+    // from the selected effect duration and cannot stall the transition indefinitely.
+    private static final long MAX_CAPTURE_PREPARE_MS = 240;
     private final boolean mEnter;
     private final int mStyle;
     private final int mAccent;
@@ -44,6 +43,8 @@ final class RrPixelDissolve extends AlphaAnimation {
     private RuntimeShader mMask;
     private boolean mClosed;
     private boolean mFailed;
+    private boolean mReportedFirstFrame;
+    private RrSurfaceCaptureGate mCaptureGate;
 
     RrPixelDissolve(boolean enter, int speed, int style, int accent) {
         super(enter ? 0f : 1f, enter ? 1f : 0f);
@@ -60,10 +61,18 @@ final class RrPixelDissolve extends AlphaAnimation {
 
     void prepare(SurfaceControl leash, SurfaceControl root, Rect crop, Point offset,
             SurfaceControl.Transaction start, SurfaceControl.Transaction finish,
-            ValueAnimator animator, Executor animationExecutor) {
+            ValueAnimator animator, ShellExecutor animationExecutor) {
         final int w = crop.width();
         final int h = crop.height();
-        if (animator.getDuration() == 0 || crop.isEmpty() || (long) w * h > 5000000L) return;
+        if (animator.getDuration() == 0 || crop.isEmpty() || (long) w * h > 5000000L) {
+            markFailure("invalid or unsupported capture bounds=" + w + "x" + h
+                    + " duration=" + animator.getDuration());
+            return;
+        }
+        Log.i(TAG, "Preparing: style=" + mStyle + " entering=" + mEnter
+                + " size=" + w + "x" + h + " duration=" + animator.getDuration());
+        mCaptureGate = new RrSurfaceCaptureGate(animationExecutor, MAX_CAPTURE_PREPARE_MS,
+                () -> markFailure("capture deadline expired"));
         animator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) { release(); }
             @Override public void onAnimationCancel(Animator animation) { release(); }
@@ -75,7 +84,6 @@ final class RrPixelDissolve extends AlphaAnimation {
             finish.reparent(mOverlay, null);
             start.setRelativeLayer(mOverlay, leash, 1).setPosition(mOverlay, offset.x, offset.y);
             start.setAlpha(leash, mEnter ? 0f : 1f);
-            animator.setStartDelay(CAPTURE_PREPARE_MS);
             // The leash is assembled by start; capturing before that transaction commits can
             // grab a stale or empty page. Never block the Shell main or animation thread.
             start.addTransactionCommittedListener(animationExecutor, () -> {
@@ -92,34 +100,62 @@ final class RrPixelDissolve extends AlphaAnimation {
                     int result = ScreenCaptureInternal.captureLayers(args,
                             new ScreenCaptureInternal.ScreenCaptureListener((shot, status) ->
                                     animationExecutor.execute(() -> receive(shot, status, w, h))));
-                    if (result != 0) mFailed = true;
+                    if (result != 0) fail("capture request status=" + result);
                 } catch (RuntimeException e) {
-                    mFailed = true;
-                    Log.w(TAG, "Using window fade: capture failed", e);
+                    Log.w(TAG, "Capture failed", e);
+                    fail("capture exception");
                 }
             });
         } catch (RuntimeException e) {
-            mFailed = true;
-            Log.w(TAG, "Using window fade", e);
+            Log.w(TAG, "Cannot create effect surface", e);
+            fail("effect surface preparation failed");
         }
+    }
+
+    void startWhenReady(Runnable play) {
+        if (mCaptureGate == null) {
+            play.run();
+        } else {
+            mCaptureGate.await(play);
+        }
+    }
+
+    /** Prevent a callback from starting playback after merge/end/cancel. */
+    boolean abortPendingStart() {
+        final boolean pending = mCaptureGate != null && mCaptureGate.close();
+        if (pending) mFailed = true;
+        return pending;
+    }
+
+    private void markFailure(String reason) {
+        if (mClosed || mFailed) return;
+        mFailed = true;
+        Log.i(TAG, "Using window fade: style=" + mStyle + " entering=" + mEnter + " " + reason);
+    }
+
+    private void fail(String reason) {
+        markFailure(reason);
+        if (mCaptureGate != null) mCaptureGate.ready();
     }
 
     private void receive(ScreenCaptureInternal.ScreenshotHardwareBuffer shot, int status,
             int width, int height) {
         if (shot == null || shot.getHardwareBuffer() == null) {
-            mFailed = true;
+            fail("empty capture status=" + status);
             return;
         }
         try (HardwareBuffer buffer = shot.getHardwareBuffer()) {
-            if (mClosed || mFailed || status != 0 || shot.containsSecureLayers()
-                    || shot.containsHdrLayers() || buffer.getWidth() != width
-                    || buffer.getHeight() != height) {
-                mFailed = true;
+            if (mClosed || mFailed) return;
+            if (status != 0 || shot.containsSecureLayers() || shot.containsHdrLayers()
+                    || buffer.getWidth() != width || buffer.getHeight() != height) {
+                fail("capture rejected status=" + status + " secure=" + shot.containsSecureLayers()
+                        + " hdr=" + shot.containsHdrLayers() + " size=" + buffer.getWidth()
+                        + "x" + buffer.getHeight() + " expected=" + width + "x" + height);
                 return;
             }
             Bitmap page = Bitmap.wrapHardwareBuffer(buffer, shot.getColorSpace());
             if (page == null) {
-                mFailed = true;
+                fail("could not wrap capture");
                 return;
             }
             if (mStyle == RrAnimationStyle.FRACTURE) {
@@ -149,9 +185,12 @@ final class RrPixelDissolve extends AlphaAnimation {
             // Queue an initial buffer while the overlay is hidden, before hiding the live leash.
             drawMask(mEnter ? 0f : 1f);
         } catch (RuntimeException e) {
-            mFailed = true;
             Log.w(TAG, "Cannot prepare mask", e);
+            fail("mask preparation failed");
+            return;
         }
+        Log.i(TAG, "Mask ready: style=" + mStyle + " entering=" + mEnter);
+        mCaptureGate.ready();
     }
 
     /** Called only by the existing Shell animator. Switch surfaces in its frame transaction. */
@@ -163,22 +202,24 @@ final class RrPixelDissolve extends AlphaAnimation {
             return visibility;
         }
         if (mSurface == null) {
-            // Once playback has begun, stay on the fallback instead of switching from a
-            // partially played fade to a late screenshot. The preparation delay is fixed,
-            // so even the fastest setting receives the same capture budget.
+            // Never switch from a partially played fade to a late screenshot. Normally
+            // the readiness gate prevents playback before the initial mask is queued.
             if (progress > 0f) {
-                mFailed = true;
-                Log.d(TAG, "Using window fade: capture not ready");
+                markFailure("capture not ready at playback");
             }
             return visibility;
         }
         try {
             drawMask(visibility);
             transaction.show(mOverlay);
+            if (!mReportedFirstFrame && progress > 0f) {
+                mReportedFirstFrame = true;
+                Log.i(TAG, "Playing mask: style=" + mStyle + " entering=" + mEnter);
+            }
             return 0f;
         } catch (RuntimeException e) {
             transaction.hide(mOverlay);
-            mFailed = true;
+            markFailure("mask drawing failed");
             Log.w(TAG, "Cannot draw mask", e);
             return visibility;
         }
@@ -202,6 +243,7 @@ final class RrPixelDissolve extends AlphaAnimation {
     private void release() {
         if (mClosed) return;
         mClosed = true;
+        if (mCaptureGate != null) mCaptureGate.close();
         if (mSurface != null) mSurface.release();
         if (mOverlay != null) mOverlay.release();
         mPaint.setShader(null);

@@ -93,6 +93,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.UserHandle;
 import android.util.ArrayMap;
+import android.util.Log;
 import android.view.SurfaceControl;
 import android.view.WindowManager;
 import android.view.animation.Animation;
@@ -675,6 +676,9 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                                 : null);
                 if (a instanceof RrPixelDissolve pixels && !mRotator.isRotated(change)
                         && (isTask || isActivity)) {
+                    Log.i("RrPixelDissolve", "Selected surface effect: appear="
+                            + (rrHome != null ? rrHome.opening : TransitionUtil.isOpeningType(type))
+                            + " entering=" + pixels.isEntering() + " mode=" + mode);
                     if (rrHome == null && !pixels.isEntering() && TransitionUtil.isOpeningType(type)) {
                         // For forward Fracture/Pixel Dissolve put the old page above the
                         // destination. The normal CLOSE ordering already does this on back.
@@ -685,6 +689,8 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                     pixels.prepare(change.getLeash(), effectParent, clipRect,
                             animRelOffset, startTransaction, finishTransaction,
                             winAnim.getAnimator(), mAnimExecutor);
+                } else if (a instanceof RrPixelDissolve) {
+                    Log.i("RrPixelDissolve", "Using window fade: rotated or non-app change");
                 }
                 if (effectParent != animRoot.getLeash()) effectParent.release();
                 animations.add(winAnim);
@@ -1238,20 +1244,34 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
     @Nullable
     private Animation loadRrWindowAnimation(int type, TransitionInfo info,
             TransitionInfo.Change change, boolean isDreamTransition) {
-        if (!canApplyRrWindowAnimation(info) || !isRrAppOption(change)
-                || isDreamTransition || !TransitionUtil.isOpenOrCloseMode(type)
-                || !isRrAppChange(info, change)) return null;
-
-        for (TransitionInfo.Change other : info.getChanges()) {
-            if (isRrAppChange(info, other) && !isRrAppOption(other)) {
-                return null;
-            }
-        }
+        if (!TransitionUtil.isOpenOrCloseMode(type)) return null;
         final boolean opening = TransitionUtil.isOpeningType(type);
         final boolean enteringChange = TransitionUtil.isOpeningType(change.getMode());
         final int style = RrAnimationStyle.style(mContext,
                 RrAnimationStyle.windowKey(opening), UserHandle.USER_CURRENT);
         if (style == RrAnimationStyle.DEFAULT) return null;
+        final boolean eligibleTransition = canApplyRrWindowAnimation(info) && !isDreamTransition;
+        final boolean eligibleChange = isRrAppChange(info, change);
+        final boolean eligibleOption = eligibleChange && isRrAppOption(change);
+        if (!eligibleTransition || !eligibleOption) {
+            if (RrAnimationStyle.isSurfaceStyle(style)
+                    && (change.getTaskInfo() != null || change.getActivityComponent() != null)) {
+                Log.i("RrPixelDissolve", "Skipped surface effect: style=" + style
+                        + " appear=" + opening + " mode=" + change.getMode()
+                        + " transition=" + eligibleTransition + " change=" + eligibleChange
+                        + " options=" + eligibleOption);
+            }
+            return null;
+        }
+        for (TransitionInfo.Change other : info.getChanges()) {
+            if (isRrAppChange(info, other) && !isRrAppOption(other)) {
+                if (RrAnimationStyle.isSurfaceStyle(style)) {
+                    Log.i("RrPixelDissolve", "Skipped surface effect: app-owned animation"
+                            + " style=" + style + " appear=" + opening);
+                }
+                return null;
+            }
+        }
         final int speed = RrAnimationStyle.speed(mContext,
                 RrAnimationStyle.WINDOW_SPEED, UserHandle.USER_CURRENT);
         final boolean destroyOutgoing = opening && RrAnimationStyle.destroysOutgoingWindow(style)
