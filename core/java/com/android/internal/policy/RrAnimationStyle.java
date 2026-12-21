@@ -42,6 +42,7 @@ public final class RrAnimationStyle {
     public static final int SLIDE = 4;
     public static final int FADE = 5;
     public static final int BOUNCE = 6;
+    public static final int PIXEL_DISSOLVE = 7;
 
     public static final int MIN_SPEED = 50;
     public static final int MAX_SPEED = 150;
@@ -54,6 +55,7 @@ public final class RrAnimationStyle {
 
     public static int style(Context context, String key, int userId) {
         int value = read(context, key, DEFAULT, userId);
+        if (value == PIXEL_DISSOLVE && WINDOW.equals(key)) return value;
         if (value < DEFAULT || value > BOUNCE) return DEFAULT;
         if ((TOAST_IN.equals(key) || TOAST_OUT.equals(key))
                 && (value == ROTATION || value == FLIP)) return DEFAULT;
@@ -79,6 +81,25 @@ public final class RrAnimationStyle {
 
     public static long duration(long base, int speed) {
         return Math.round(base * 100f / Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed)));
+    }
+
+    /** Shared by the Shell window effect and the Remixer preview. Visibility 0..1.
+     * A stable cell order makes opening the exact reverse of closing.
+     */
+    public static android.graphics.RuntimeShader pixelMask() {
+        return new android.graphics.RuntimeShader(
+                "uniform shader page; uniform float2 size; uniform float visibility;"
+                + "half4 main(float2 xy) {"
+                + " float cell = max(1., min(size.x, size.y) / 45.);"
+                + " float2 id = floor(xy / cell);"
+                + " float2 uv = clamp((id + .5) * cell / size, 0., 1.);"
+                + " float3 h = fract(id.xyx * .1031);"
+                + " h += dot(h, h.yzx + 33.33);"
+                + " float noise = fract((h.x + h.y) * h.z);"
+                + " float wave = .60 * uv.x + .40 * uv.y + .035 * sin(12.*uv.y + 4.*uv.x);"
+                + " float order = clamp((wave + .36 * noise) / 1.36, .02, .98);"
+                + " float a = smoothstep(-.02, .02, order + visibility - 1.);"
+                + " return page.eval(xy) * half(a); }");
     }
 
     /** Surface-safe affine effects (no perspective matrix on SurfaceControl). */

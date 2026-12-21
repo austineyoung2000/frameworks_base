@@ -659,6 +659,12 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                         isTask || isActivity
                                 ? mRoundedContentBounds.forDisplay(change.getEndDisplayId())
                                 : null);
+                if (a instanceof RrPixelDissolve pixels && !mRotator.isRotated(change)
+                        && (isTask || (isActivity && isActivityLevel))) {
+                    pixels.prepare(change.getLeash(), animRoot.getLeash(), clipRect,
+                            animRelOffset, startTransaction, finishTransaction,
+                            winAnim.getAnimator(), mAnimExecutor);
+                }
                 animations.add(winAnim);
 
                 final TransitionInfo.AnimationOptions options = change.getAnimationOptions();
@@ -1079,9 +1085,13 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                 if (style != RrAnimationStyle.DEFAULT) {
                     final int speed = RrAnimationStyle.speed(mContext,
                             RrAnimationStyle.WINDOW_SPEED, UserHandle.USER_CURRENT);
-                    a = enter == isOpeningType
-                            ? RrAnimationStyle.windowAnimation(style, enter, speed)
-                            : RrAnimationStyle.stationaryWindow(speed);
+                    if (enter != isOpeningType) {
+                        a = RrAnimationStyle.stationaryWindow(speed);
+                    } else if (style == RrAnimationStyle.PIXEL_DISSOLVE) {
+                        a = new RrPixelDissolve(enter, speed);
+                    } else {
+                        a = RrAnimationStyle.windowAnimation(style, enter, speed);
+                    }
                 }
             }
         }
