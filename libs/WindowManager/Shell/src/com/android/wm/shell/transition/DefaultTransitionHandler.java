@@ -1091,9 +1091,11 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                             || style == RrAnimationStyle.FRACTURE
                             || style == RrAnimationStyle.LIQUID_PEEL
                             || style == RrAnimationStyle.GRAVITY_WELL
-                            || style == RrAnimationStyle.PRISM_SHIFT) {
+                            || style == RrAnimationStyle.PRISM_SHIFT
+                            || style == RrAnimationStyle.DOMINO) {
                         int accent = (style == RrAnimationStyle.GRAVITY_WELL
-                                || style == RrAnimationStyle.PRISM_SHIFT)
+                                || style == RrAnimationStyle.PRISM_SHIFT
+                                || style == RrAnimationStyle.DOMINO)
                                 ? RrAnimationStyle.gravityAccent(mContext) : 0;
                         a = new RrPixelDissolve(enter, speed, style, accent);
                     } else {

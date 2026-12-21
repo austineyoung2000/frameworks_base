@@ -47,6 +47,7 @@ public final class RrAnimationStyle {
     public static final int LIQUID_PEEL = 9;
     public static final int GRAVITY_WELL = 10;
     public static final int PRISM_SHIFT = 11;
+    public static final int DOMINO = 12;
 
     public static final int MIN_SPEED = 50;
     public static final int MAX_SPEED = 150;
@@ -60,7 +61,8 @@ public final class RrAnimationStyle {
     public static int style(Context context, String key, int userId) {
         int value = read(context, key, DEFAULT, userId);
         if (WINDOW.equals(key) && (value == PIXEL_DISSOLVE || value == FRACTURE
-                || value == LIQUID_PEEL || value == GRAVITY_WELL || value == PRISM_SHIFT)) return value;
+                || value == LIQUID_PEEL || value == GRAVITY_WELL || value == PRISM_SHIFT
+                || value == DOMINO)) return value;
         if (value < DEFAULT || value > BOUNCE) return DEFAULT;
         if ((TOAST_IN.equals(key) || TOAST_OUT.equals(key))
                 && (value == ROTATION || value == FLIP)) return DEFAULT;
@@ -257,6 +259,60 @@ public final class RrAnimationStyle {
                 + "    glow += half3(.85*bell(d/.0036)+.27*bell(d/.019)); "
                 + "    half3 rgb = min(half3(1.),face.rgb+half(light)*glow); "
                 + "    return half4(rgb,max(face.a,max(rgb.r,max(rgb.g,rgb.b)))); "
+                + "}");
+        mask.setColorUniform("accent", accent);
+        return mask;
+    }
+
+    /** Project one tile per fragment. The same forty tiles tip in reverse on entry. */
+    public static android.graphics.RuntimeShader dominoMask(int accent) {
+        android.graphics.RuntimeShader mask = new android.graphics.RuntimeShader(
+                "uniform shader page; "
+                + "uniform float2 size; "
+                + "uniform float visibility; "
+                + "layout(color) uniform half4 accent; "
+                + "half4 main(float2 xy) { "
+                + "    if (visibility >= 1.) return page.eval(xy); "
+                + "    if (visibility <= 0.) return half4(0.); "
+                + "    float2 grid = size.x > size.y ? float2(8.,5.) : float2(5.,8.); "
+                + "    float2 cell = size / grid; "
+                + "    float2 id = floor(xy / cell); "
+                + "    float delay = .59 * dot(id, float2(1.21,1.)) / dot(grid-1.,float2(1.21,1.)); "
+                + "    float u = (1.-visibility-delay) / .41; "
+                + "    if (u <= 0.) return page.eval(xy); "
+                + "    if (u >= 1.) return half4(0.); "
+                + "    float2 local = xy / cell - id; "
+                + "    float angle = 1.5707963*smoothstep(0.,.88,u); "
+                + "    float s = sin(angle); "
+                + "    float c = max(0.,cos(angle)); "
+                + "    float drop = smoothstep(.73,1.,u); "
+                + "    float scale = 1.-.12*s-.35*drop; "
+                + "    float bottom = 1.-.29*s; "
+                + "    float lip = .069*s*scale; "
+                + "    float top = bottom-c*scale/(1.+.355*s); "
+                + "    float v = bottom-local.y; "
+                + "    float z = clamp(v / max(.0001,c*scale-.355*v*s),0.,1.); "
+                + "    float width = scale/(1.+.355*z*s); "
+                + "    float x = local.x-.5; "
+                + "    float dx = (.5*width-abs(x))*cell.x; "
+                + "    float dy = min(local.y-top,v+lip)*cell.y; "
+                + "    float cover = mix(1.,clamp(min(dx,dy)+.5,0.,1.),smoothstep(0.,.08,s)); "
+                + "    float2 gap = max(float2(0.),float2(abs(x-.035*s)-.45*scale, "
+                + "            abs(local.y-.5*(top+bottom+lip)-.104*s)-.5*(bottom+lip-top))); "
+                + "    float shadow = .72*s*max(0.,1.-40.*dot(gap,gap)); "
+                + "    half4 tile; "
+                + "    if (v < 0.) { "
+                + "        float q = clamp(-v/max(.0001,lip),0.,1.); "
+                + "        tile = half4(mix(accent.rgb*half(1.-.37*q),half3(1.),half(.40*exp(-25.*q*q))),1.); "
+                + "    } else { "
+                + "        float2 uv = (id+float2(.5+x/width,1.-z))*cell; "
+                + "        tile = page.eval(clamp(uv,id*cell+.5,(id+1.)*cell-.5)); "
+                + "        float shine = (u-.34)*9.-z*1.8; "
+                + "        tile.rgb = min(half3(tile.a),tile.rgb*half(1.-s*(.31+.28*z)) "
+                + "                +half(tile.a*.125*exp(-shine*shine))); "
+                + "    } "
+                + "    half4 result = mix(half4(0.,0.,0.,shadow),tile,half(cover)); "
+                + "    return result*half(1.-drop); "
                 + "}");
         mask.setColorUniform("accent", accent);
         return mask;
