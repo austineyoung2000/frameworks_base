@@ -46,6 +46,7 @@ public final class RrAnimationStyle {
     public static final int FRACTURE = 8;
     public static final int LIQUID_PEEL = 9;
     public static final int GRAVITY_WELL = 10;
+    public static final int PRISM_SHIFT = 11;
 
     public static final int MIN_SPEED = 50;
     public static final int MAX_SPEED = 150;
@@ -59,7 +60,7 @@ public final class RrAnimationStyle {
     public static int style(Context context, String key, int userId) {
         int value = read(context, key, DEFAULT, userId);
         if (WINDOW.equals(key) && (value == PIXEL_DISSOLVE || value == FRACTURE
-                || value == LIQUID_PEEL || value == GRAVITY_WELL)) return value;
+                || value == LIQUID_PEEL || value == GRAVITY_WELL || value == PRISM_SHIFT)) return value;
         if (value < DEFAULT || value > BOUNCE) return DEFAULT;
         if ((TOAST_IN.equals(key) || TOAST_OUT.equals(key))
                 && (value == ROTATION || value == FLIP)) return DEFAULT;
@@ -204,6 +205,58 @@ public final class RrAnimationStyle {
                 + "    half3 light = tint*power + half3(.38*rim+.36*point); "
                 + "    half a = max(base.a, min(1.,max(light.r,max(light.g,light.b)))); "
                 + "    return half4(min(half3(a),base.rgb+light),a); "
+                + "}");
+        mask.setColorUniform("accent", accent);
+        return mask;
+    }
+
+    /** Refract three page samples along a diagonal and collapse them into an accent beam. */
+    public static android.graphics.RuntimeShader prismShiftMask(int accent) {
+        android.graphics.RuntimeShader mask = new android.graphics.RuntimeShader(
+                "uniform shader page; "
+                + "uniform float2 size; "
+                + "uniform float visibility; "
+                + "layout(color) uniform half4 accent; "
+                + "float bell(float x) { return exp(-x*x); } "
+                + "half4 band(float2 pos, float shift, float bend, float bottom, float height, float line) { "
+                + "    float y = pos.y - shift; "
+                + "    float weight = smoothstep(-.003,.003,y-line)*(1.-smoothstep(0.,.004,y-bottom)); "
+                + "    float2 uv = float2(pos.x+shift*.52+bend, 1.-(bottom-y)/height+bend*.28); "
+                + "    return page.eval(clamp(uv*size, float2(.5), size-.5))*half(weight); "
+                + "} "
+                + "half4 main(float2 xy) { "
+                + "    if (visibility >= 1.) return page.eval(xy); "
+                + "    if (visibility <= 0.) return half4(0.); "
+                + "    float2 pos = xy/size; "
+                + "    float t = 1.-visibility; "
+                + "    float travel = smoothstep(.08,.84,t); "
+                + "    float split = smoothstep(0.,.23,t)*(1.-smoothstep(.68,.89,t)); "
+                + "    float light = smoothstep(0.,.24,t)*(1.-smoothstep(.84,1.,t)); "
+                + "    float line = .5+(.5-pos.x)*.405-.76*(1.-travel)+.145*smoothstep(.78,1.,t); "
+                + "    float d = pos.y-line; "
+                + "    float h = 1.-smoothstep(.37,.85,t); "
+                + "    float bottom = mix(line,1.,h); "
+                + "    half4 face = half4(0.); "
+                + "    if (t < .87 && d > -.045 && pos.y < bottom+.045) { "
+                + "        float lens = bell(d/.097); "
+                + "        float spread = split*(.005+.029*lens+.0036*bell(d/.22)); "
+                + "        float bend = split*(.066*lens-.035*bell((d-.05)/.033)); "
+                + "        float height = max(h,.004); "
+                + "        half4 left = band(pos,-spread,bend,bottom,height,line); "
+                + "        half4 mid = band(pos,0.,bend,bottom,height,line); "
+                + "        half4 right = band(pos,spread,bend,bottom,height,line); "
+                + "        face = half4(left.r,mid.g,right.b,max(left.a,max(mid.a,right.a))); "
+                + "        face *= half(1.-smoothstep(.77,.87,t)); "
+                + "    } "
+                + "    if (abs(d) > .32) return face; "
+                + "    half3 tint = accent.rgb; "
+                + "    half3 opposite = half3(1.)-tint; "
+                + "    half3 glow = tint*(.48*bell((d+.027)/.033)+.55*bell((d+.011)/.0065) "
+                + "            +.15*bell(d/.19)) + opposite*.69*bell((d-.014)/.009) "
+                + "            + tint.brg*.45*bell((d+.041)/.01); "
+                + "    glow += half3(.85*bell(d/.0036)+.27*bell(d/.019)); "
+                + "    half3 rgb = min(half3(1.),face.rgb+half(light)*glow); "
+                + "    return half4(rgb,max(face.a,max(rgb.r,max(rgb.g,rgb.b)))); "
                 + "}");
         mask.setColorUniform("accent", accent);
         return mask;
