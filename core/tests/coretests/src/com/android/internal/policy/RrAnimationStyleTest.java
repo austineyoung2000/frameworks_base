@@ -31,7 +31,7 @@ public class RrAnimationStyleTest {
         String[] keys = {RrAnimationStyle.WINDOW, RrAnimationStyle.TOAST_IN,
                 RrAnimationStyle.TOAST_OUT, RrAnimationStyle.POWER_IN, RrAnimationStyle.POWER_OUT};
         for (int style = RrAnimationStyle.PIXEL_DISSOLVE;
-                style <= RrAnimationStyle.INK_BLEED; style++) {
+                style <= RrAnimationStyle.TIME_ECHO; style++) {
             for (String key : keys) {
                 assertEquals(style, RrAnimationStyle.validatedStyle(key, style));
             }

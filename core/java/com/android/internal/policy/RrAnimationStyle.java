@@ -52,6 +52,7 @@ public final class RrAnimationStyle {
     public static final int PRISM_SHIFT = 11;
     public static final int DOMINO = 12;
     public static final int INK_BLEED = 13;
+    public static final int TIME_ECHO = 14;
 
     public static final int MIN_SPEED = 50;
     public static final int MAX_SPEED = 150;
@@ -391,6 +392,66 @@ public final class RrAnimationStyle {
         return mask;
     }
 
+    /** Project the page and three delayed copies from one input, reversing on entry. */
+    public static RuntimeShader timeEchoMask(int accent) {
+        RuntimeShader mask = new RuntimeShader(
+                "uniform shader page; "
+                + "uniform float2 size; "
+                + "uniform float visibility; "
+                + "layout(color) uniform half4 accent; "
+                + "float bell(float v) { return exp(-v*v); } "
+                + "half4 echoLayer(float2 xy, float t, float wave, float2 tilt, float j) { "
+                + "    float z = smoothstep(0., .68, t-.081*j); "
+                + "    if (z >= 1.) return half4(0.); "
+                + "    float2 center = size*(.5+wave*float2(.156-.107*j,-.037+.029*j)); "
+                + "    float2 delta = xy-center; "
+                + "    float depth = tilt.x - delta.x*tilt.y/(2.03*size.x); "
+                + "    float scale = (1.-z)*tilt.x/max(.01,depth); "
+                + "    float2 local = delta/(scale*float2(tilt.x,1.)); "
+                + "    float unit = min(size.x,size.y); "
+                + "    float radius = .058*unit*wave; "
+                + "    float2 q = abs(local)-.5*size+radius; "
+                + "    float dist = (min(max(q.x,q.y),0.)+length(max(q,0.))-radius)*scale; "
+                + "    float stroke = max(.65,.0025*unit); "
+                + "    if (dist > 18.*stroke) return half4(0.); "
+                + "    float fade = 1.-smoothstep(.86,1.,z); "
+                + "    float trail = j > 0. ? smoothstep(0.,.21,t) : wave; "
+                + "    float opacity = j > 0. ? (.65-.115*j)*trail : 1.; "
+                + "    half4 src = page.eval(clamp(local+.5*size,float2(.5),size-.5)); "
+                + "    if (j > 0.) { "
+                + "        src.rgb = src.rgb*(.28+.5*accent.rgb)+.2*src.a*accent.rgb; "
+                + "    } else { "
+                + "        src.rgb = mix(src.rgb,src.a*accent.rgb,half(.12*sin(3.141593*z))); "
+                + "    } "
+                + "    half4 layer = src*half(opacity*clamp(.5-dist,0.,1.)); "
+                + "    float rim = bell(dist/stroke); "
+                + "    float halo = bell(dist/(6.*stroke)); "
+                + "    half3 light = (accent.rgb*(.95*rim+.35*halo)+half3(.44*rim))*half(trail); "
+                + "    half3 rgb = min(half3(1.),layer.rgb+light); "
+                + "    return half4(rgb,max(layer.a,max(rgb.r,max(rgb.g,rgb.b))))*half(fade); "
+                + "} "
+                + "half4 main(float2 xy) { "
+                + "    if (visibility >= 1.) return page.eval(xy); "
+                + "    if (visibility <= 0.) return half4(0.); "
+                + "    float t = 1.-visibility; "
+                + "    float wave = sin(3.141593*smoothstep(0.,.92,t)); "
+                + "    float2 tilt = float2(cos(.86*wave),sin(.86*wave)); "
+                + "    half4 result = half4(0.); "
+                + "    for (int i=0; i<4; ++i) { "
+                + "        result += (1.-result.a)*echoLayer(xy,t,wave,tilt,float(i)); "
+                + "        if (result.a >= 1.) break; "
+                + "    } "
+                + "    float2 p = (xy-.5*size)*720./min(size.x,size.y); "
+                + "    float flash = bell((t-.891)/.046)*(1.-smoothstep(.94,1.,t)); "
+                + "    float point = 1.8*bell(length(p)/9.)+.85*bell(length(p)/42.) "
+                + "            +.5*bell(p.x/119.)*bell(p.y/1.9); "
+                + "    half3 rgb = min(half3(1.),result.rgb+(accent.rgb+.21)*half(flash*point)); "
+                + "    return half4(rgb,max(result.a,max(rgb.r,max(rgb.g,rgb.b)))); "
+                + "}");
+        mask.setColorUniform("accent", accent);
+        return mask;
+    }
+
     /** Surface-safe affine effects (no perspective matrix on SurfaceControl). */
     public static Animation windowAnimation(int style, boolean enter, int speed) {
         AnimationSet set = new AnimationSet(false);
@@ -463,7 +524,7 @@ public final class RrAnimationStyle {
     }
 
     public static boolean isSurfaceStyle(int style) {
-        return style >= PIXEL_DISSOLVE && style <= INK_BLEED;
+        return style >= PIXEL_DISSOLVE && style <= TIME_ECHO;
     }
 
     // Use the live view as the shader input. Toast roots have no parent overlay and
@@ -517,6 +578,7 @@ public final class RrAnimationStyle {
             case PRISM_SHIFT: return prismShiftMask(accent);
             case DOMINO: return dominoMask(accent);
             case INK_BLEED: return inkBleedMask(accent);
+            case TIME_ECHO: return timeEchoMask(accent);
             default: throw new IllegalArgumentException("Unknown view animation " + style);
         }
     }

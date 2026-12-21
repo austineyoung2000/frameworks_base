@@ -1087,17 +1087,12 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                             RrAnimationStyle.WINDOW_SPEED, UserHandle.USER_CURRENT);
                     if (enter != isOpeningType) {
                         a = RrAnimationStyle.stationaryWindow(speed);
-                    } else if (style == RrAnimationStyle.PIXEL_DISSOLVE
-                            || style == RrAnimationStyle.FRACTURE
-                            || style == RrAnimationStyle.LIQUID_PEEL
-                            || style == RrAnimationStyle.GRAVITY_WELL
-                            || style == RrAnimationStyle.PRISM_SHIFT
-                            || style == RrAnimationStyle.DOMINO
-                            || style == RrAnimationStyle.INK_BLEED) {
+                    } else if (RrAnimationStyle.isSurfaceStyle(style)) {
                         int accent = (style == RrAnimationStyle.GRAVITY_WELL
                                 || style == RrAnimationStyle.PRISM_SHIFT
                                 || style == RrAnimationStyle.DOMINO
-                                || style == RrAnimationStyle.INK_BLEED)
+                                || style == RrAnimationStyle.INK_BLEED
+                                || style == RrAnimationStyle.TIME_ECHO)
                                 ? RrAnimationStyle.gravityAccent(mContext) : 0;
                         a = new RrPixelDissolve(enter, speed, style, accent);
                     } else {
