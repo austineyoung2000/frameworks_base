@@ -18,8 +18,13 @@ package com.android.wm.shell.transition;
 
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
+import static android.app.WindowConfiguration.ROTATION_UNDEFINED;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
+import static android.view.Display.DEFAULT_DISPLAY;
+import static android.view.Display.INVALID_DISPLAY;
+import static android.view.Surface.ROTATION_0;
+import static android.view.Surface.ROTATION_90;
 import static android.view.WindowManager.TRANSIT_CHANGE;
 import static android.view.WindowManager.TRANSIT_CLOSE;
 import static android.view.WindowManager.TRANSIT_FLAG_IS_RECENTS;
@@ -50,6 +55,7 @@ import static org.mockito.Mockito.when;
 import android.animation.ValueAnimator;
 import android.app.ActivityManager.RunningTaskInfo;
 import android.app.IApplicationThread;
+import android.content.ComponentName;
 import android.content.Context;
 import android.graphics.Point;
 import android.graphics.PointF;
@@ -61,6 +67,7 @@ import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.util.Log;
 import android.view.SurfaceControl;
 import android.view.animation.AlphaAnimation;
+import android.window.ActivityTransitionInfo;
 import android.window.IRemoteTransition;
 import android.window.RemoteTransition;
 import android.window.TransitionInfo;
@@ -581,6 +588,79 @@ public class DefaultTransitionHandlerTest extends ShellTestCase {
                 MockTransactionPool.create(),
                 token,
                 mock(Transitions.TransitionFinishCallback.class));
+    }
+
+    @Test
+    public void rrFreshActivityOpen_acceptsUndefinedStartRotation() {
+        // Matches the on-device Settings trace: new SubSettings, no initial display/rotation,
+        // and a previously visible Settings homepage on the same destination display.
+        TransitionInfo.Change opening = new TransitionInfo.Change(mock(WindowContainerToken.class),
+                mock(SurfaceControl.class));
+        opening.setMode(TRANSIT_OPEN);
+        opening.setFlags(TransitionInfo.FLAG_FILLS_TASK);
+        opening.setActivityTransitionInfo(new ActivityTransitionInfo(
+                new ComponentName("com.android.settings", "com.android.settings.SubSettings"), 1));
+        opening.setDisplayId(INVALID_DISPLAY, DEFAULT_DISPLAY);
+        opening.setRotation(ROTATION_UNDEFINED, ROTATION_0);
+        TransitionInfo.Change closing = new TransitionInfo.Change(mock(WindowContainerToken.class),
+                mock(SurfaceControl.class));
+        closing.setMode(TRANSIT_TO_BACK);
+        closing.setFlags(TransitionInfo.FLAG_FILLS_TASK);
+        closing.setActivityTransitionInfo(new ActivityTransitionInfo(new ComponentName(
+                "com.android.settings", "com.android.settings.homepage.SettingsHomepageActivity"), 1));
+        closing.setDisplayId(DEFAULT_DISPLAY, DEFAULT_DISPLAY);
+        closing.setRotation(ROTATION_0, ROTATION_0);
+        TransitionInfo info = new TransitionInfoBuilder(TRANSIT_OPEN)
+                .addChange(opening).addChange(closing).build();
+
+        assertTrue(DefaultTransitionHandler.isRrAppChange(info, opening));
+        assertTrue(DefaultTransitionHandler.isRrAppChange(info, closing));
+
+        // The identical known rotation difference must still be rejected.
+        opening.setRotation(ROTATION_90, ROTATION_0);
+        assertFalse(DefaultTransitionHandler.isRrAppChange(info, opening));
+        opening.setRotation(ROTATION_UNDEFINED, ROTATION_0);
+        opening.setMode(TRANSIT_CLOSE);
+        assertFalse(DefaultTransitionHandler.isRrAppChange(info, opening));
+        opening.setMode(TRANSIT_OPEN);
+        opening.setDisplayId(DEFAULT_DISPLAY + 1, DEFAULT_DISPLAY);
+        assertFalse(DefaultTransitionHandler.isRrAppChange(info, opening));
+    }
+
+    @Test
+    public void rrFreshActivityOpen_rejectsActualDisplayRotation() {
+        TransitionInfo.Change opening = new ChangeBuilder(createTaskInfo(21), TRANSIT_OPEN).build();
+        opening.setDisplayId(INVALID_DISPLAY, DEFAULT_DISPLAY);
+        opening.setRotation(ROTATION_UNDEFINED, ROTATION_90);
+        TransitionInfo.Change display = new TransitionInfo.Change(mock(WindowContainerToken.class),
+                mock(SurfaceControl.class));
+        display.setMode(TRANSIT_CHANGE);
+        display.setFlags(TransitionInfo.FLAG_IS_DISPLAY);
+        display.setDisplayId(DEFAULT_DISPLAY, DEFAULT_DISPLAY);
+        display.setRotation(ROTATION_0, ROTATION_90);
+        TransitionInfo info = new TransitionInfoBuilder(TRANSIT_OPEN)
+                .addChange(opening).addChange(display).build();
+        assertFalse(DefaultTransitionHandler.isRrAppChange(info, opening));
+    }
+
+    @Test
+    public void rrFreshTaskOpen_allowsLauncherAppear() {
+        RunningTaskInfo home = createTaskInfo(20);
+        home.topActivityType = ACTIVITY_TYPE_HOME;
+        home.configuration.windowConfiguration.setActivityType(ACTIVITY_TYPE_HOME);
+        TransitionInfo.Change app = new ChangeBuilder(createTaskInfo(21), TRANSIT_OPEN).build();
+        app.setDisplayId(INVALID_DISPLAY, DEFAULT_DISPLAY);
+        app.setRotation(ROTATION_UNDEFINED, ROTATION_0);
+        TransitionInfo.Change launcher = new ChangeBuilder(home, TRANSIT_TO_BACK).build();
+        launcher.setDisplayId(DEFAULT_DISPLAY, DEFAULT_DISPLAY);
+        launcher.setRotation(ROTATION_0, ROTATION_0);
+        TransitionInfo info = new TransitionInfoBuilder(TRANSIT_OPEN)
+                .addChange(app).addChange(launcher).build();
+        RrHomeTransition plan = RrHomeTransition.find(info);
+        assertNotNull(plan);
+        assertTrue(plan.opening);
+        app.setRotation(ROTATION_90, ROTATION_0);
+        assertNull(RrHomeTransition.find(info));
     }
 
     @Test

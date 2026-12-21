@@ -82,7 +82,7 @@ final class RrHomeTransition {
             if (!TransitionInfo.isIndependent(change, info)) continue;
             final RunningTaskInfo task = change.getTaskInfo();
             if (task == null || task.getWindowingMode() != WINDOWING_MODE_FULLSCREEN
-                    || change.isCrossDisplay() || change.getStartRotation() != change.getEndRotation()
+                    || !RrTransitionGeometry.canAnimate(info, change)
                     || change.hasFlags(TransitionInfo.FLAG_IN_TASK_WITH_EMBEDDED_ACTIVITY
                             | TransitionInfo.FLAG_IS_VOICE_INTERACTION
                             | TransitionInfo.FLAG_STARTING_WINDOW_TRANSFER_RECIPIENT

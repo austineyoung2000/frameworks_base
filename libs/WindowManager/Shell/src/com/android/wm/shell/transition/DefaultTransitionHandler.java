@@ -1157,15 +1157,15 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
     }
 
     /** Only replace ordinary full-screen activity/task transitions. */
-    private static boolean isRrAppChange(TransitionInfo info, TransitionInfo.Change change) {
+    @VisibleForTesting
+    static boolean isRrAppChange(TransitionInfo info, TransitionInfo.Change change) {
         return TransitionInfo.isIndependent(change, info)
                 && TransitionUtil.isOpenOrCloseMode(change.getMode())
                 && !change.hasFlags(TransitionInfo.FLAGS_IS_NON_APP_WINDOW | FLAG_IS_DISPLAY
                         | FLAG_IN_TASK_WITH_EMBEDDED_ACTIVITY | FLAG_TRANSLUCENT
                         | FLAG_IS_VOICE_INTERACTION | FLAG_STARTING_WINDOW_TRANSFER_RECIPIENT
                         | TransitionInfo.FLAG_NO_ANIMATION | TransitionInfo.FLAG_BACK_GESTURE_ANIMATED)
-                && !change.isCrossDisplay()
-                && change.getStartRotation() == change.getEndRotation()
+                && RrTransitionGeometry.canAnimate(info, change)
                 && (change.getTaskInfo() != null
                         ? change.getTaskInfo().configuration.windowConfiguration.getWindowingMode()
                                 == android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
