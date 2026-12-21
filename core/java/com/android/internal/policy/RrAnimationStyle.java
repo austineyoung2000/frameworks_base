@@ -45,6 +45,7 @@ public final class RrAnimationStyle {
     public static final int PIXEL_DISSOLVE = 7;
     public static final int FRACTURE = 8;
     public static final int LIQUID_PEEL = 9;
+    public static final int GRAVITY_WELL = 10;
 
     public static final int MIN_SPEED = 50;
     public static final int MAX_SPEED = 150;
@@ -58,7 +59,7 @@ public final class RrAnimationStyle {
     public static int style(Context context, String key, int userId) {
         int value = read(context, key, DEFAULT, userId);
         if (WINDOW.equals(key) && (value == PIXEL_DISSOLVE || value == FRACTURE
-                || value == LIQUID_PEEL)) return value;
+                || value == LIQUID_PEEL || value == GRAVITY_WELL)) return value;
         if (value < DEFAULT || value > BOUNCE) return DEFAULT;
         if ((TOAST_IN.equals(key) || TOAST_OUT.equals(key))
                 && (value == ROTATION || value == FLIP)) return DEFAULT;
@@ -147,6 +148,65 @@ public final class RrAnimationStyle {
                 + "    float shade = (1.-.34*bend*bend*bend)*(1.-.36*exp(edge*22.5)); "
                 + "    return half4(min(half3(front.a), front.rgb*shade + front.a*shine), front.a); "
                 + "}");
+    }
+
+    /** Same system palette tone that seeds Remixer's artwork. Read once for each run. */
+    public static int gravityAccent(Context context) {
+        return context.getColor(android.R.color.system_accent1_500);
+    }
+
+    /** Inverse radial mapping keeps the opening and closing paths reversible. */
+    public static android.graphics.RuntimeShader gravityWellMask(int accent) {
+        android.graphics.RuntimeShader mask = new android.graphics.RuntimeShader(
+                "uniform shader page; "
+                + "uniform float2 size; "
+                + "uniform float visibility; "
+                + "layout(color) uniform half4 accent; "
+                + "float bell(float x) { return exp(-x*x); } "
+                + "half4 main(float2 xy) { "
+                + "    if (visibility >= 1.) return page.eval(xy); "
+                + "    if (visibility <= 0.) return half4(0.); "
+                + "    float t = 1. - visibility; "
+                + "    float f = smoothstep(0., .91, t); "
+                + "    float scale = max(.0005, 1. - f); "
+                + "    float unit = min(size.x, size.y) / 720.; "
+                + "    float2 p = (xy - .5*size) / unit; "
+                + "    float r = length(p); "
+                + "    float amp = smoothstep(0., .33, t)*(1.-smoothstep(.74, .99, t)); "
+                + "    float core = 54.*amp; "
+                + "    half4 face = half4(0.); "
+                + "    float edgeLight = 0.; "
+                + "    if (r < length(size)*.5*scale/unit + 8. && t < .908) { "
+                + "        float q = r / scale; "
+                + "        float twist = smoothstep(0., .72, t); "
+                + "        float angle = twist*10.8/(1.+q*q/55000.) + f*f*.78; "
+                + "        float2 rotated = float2(dot(p,float2(cos(angle),sin(angle))), "
+                + "                                dot(p,float2(-sin(angle),cos(angle)))); "
+                + "        float2 uv = .5*size + rotated*unit*(1.+1.72*twist*exp(-q/285.))/scale; "
+                + "        float2 margins = min(uv, size-uv); "
+                + "        float edge = min(margins.x,margins.y)*scale/unit; "
+                + "        float fade = 1.-smoothstep(.84,.908,t); "
+                + "        if (edge > -1.) { "
+                + "            face = page.eval(uv)*half(smoothstep(-1.,1.,edge)*fade); "
+                + "            face.rgb *= half(1.-.6*amp*bell(r/143.)); "
+                + "        } "
+                + "        edgeLight = .38*sin(3.141593*f)*bell(edge/6.)*fade; "
+                + "    } "
+                + "    if (r > 450.) return face; "
+                + "    float hole = amp*smoothstep(-9.,0.,core-r-9.); "
+                + "    float rim = amp*bell((r-core)/3.5); "
+                + "    float glow = amp*(.57*bell((r-core)/33.)+.25*bell(r/130.)); "
+                + "    float flash = bell((t-.89)/.049)*(1.-smoothstep(.95,1.,t)); "
+                + "    float point = flash*(2.*bell(r/9.)+.75*bell(r/45.)+.4*bell(p.x/111.)*bell(p.y/2.)); "
+                + "    half3 tint = accent.rgb; "
+                + "    half4 base = mix(face,half4(tint*.06,1.),half(hole)); "
+                + "    half power = half(glow + edgeLight + 1.5*rim + point); "
+                + "    half3 light = tint*power + half3(.38*rim+.36*point); "
+                + "    half a = max(base.a, min(1.,max(light.r,max(light.g,light.b)))); "
+                + "    return half4(min(half3(a),base.rgb+light),a); "
+                + "}");
+        mask.setColorUniform("accent", accent);
+        return mask;
     }
 
     /** Surface-safe affine effects (no perspective matrix on SurfaceControl). */

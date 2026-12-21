@@ -1089,8 +1089,11 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                         a = RrAnimationStyle.stationaryWindow(speed);
                     } else if (style == RrAnimationStyle.PIXEL_DISSOLVE
                             || style == RrAnimationStyle.FRACTURE
-                            || style == RrAnimationStyle.LIQUID_PEEL) {
-                        a = new RrPixelDissolve(enter, speed, style);
+                            || style == RrAnimationStyle.LIQUID_PEEL
+                            || style == RrAnimationStyle.GRAVITY_WELL) {
+                        int accent = style == RrAnimationStyle.GRAVITY_WELL
+                                ? RrAnimationStyle.gravityAccent(mContext) : 0;
+                        a = new RrPixelDissolve(enter, speed, style, accent);
                     } else {
                         a = RrAnimationStyle.windowAnimation(style, enter, speed);
                     }

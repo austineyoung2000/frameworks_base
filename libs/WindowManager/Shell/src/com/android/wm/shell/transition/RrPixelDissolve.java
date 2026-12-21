@@ -33,6 +33,7 @@ final class RrPixelDissolve extends AlphaAnimation {
     private static final String TAG = "RrPixelDissolve";
     private final boolean mEnter;
     private final int mStyle;
+    private final int mAccent;
     private RrFracture mFracture;
     private final Paint mPaint = new Paint();
     private SurfaceControl mOverlay;
@@ -41,10 +42,11 @@ final class RrPixelDissolve extends AlphaAnimation {
     private boolean mClosed;
     private boolean mFailed;
 
-    RrPixelDissolve(boolean enter, int speed, int style) {
+    RrPixelDissolve(boolean enter, int speed, int style, int accent) {
         super(enter ? 0f : 1f, enter ? 1f : 0f);
         mEnter = enter;
         mStyle = style;
+        mAccent = accent;
         setInterpolator(new LinearInterpolator());
         setDuration(RrAnimationStyle.duration(300, speed));
     }
@@ -106,8 +108,13 @@ final class RrPixelDissolve extends AlphaAnimation {
             if (mStyle == RrAnimationStyle.FRACTURE) {
                 mFracture = new RrFracture(page);
             } else {
-                mMask = mStyle == RrAnimationStyle.LIQUID_PEEL
-                        ? RrAnimationStyle.liquidPeelMask() : RrAnimationStyle.pixelMask();
+                if (mStyle == RrAnimationStyle.GRAVITY_WELL) {
+                    mMask = RrAnimationStyle.gravityWellMask(mAccent);
+                } else if (mStyle == RrAnimationStyle.LIQUID_PEEL) {
+                    mMask = RrAnimationStyle.liquidPeelMask();
+                } else {
+                    mMask = RrAnimationStyle.pixelMask();
+                }
                 mMask.setFloatUniform("size", width, height);
                 mMask.setInputShader("page", new BitmapShader(page, Shader.TileMode.CLAMP,
                         Shader.TileMode.CLAMP));
