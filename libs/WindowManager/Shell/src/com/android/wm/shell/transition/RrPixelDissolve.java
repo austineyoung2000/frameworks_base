@@ -108,7 +108,9 @@ final class RrPixelDissolve extends AlphaAnimation {
             if (mStyle == RrAnimationStyle.FRACTURE) {
                 mFracture = new RrFracture(page);
             } else {
-                if (mStyle == RrAnimationStyle.DOMINO) {
+                if (mStyle == RrAnimationStyle.INK_BLEED) {
+                    mMask = RrAnimationStyle.inkBleedMask(mAccent);
+                } else if (mStyle == RrAnimationStyle.DOMINO) {
                     mMask = RrAnimationStyle.dominoMask(mAccent);
                 } else if (mStyle == RrAnimationStyle.PRISM_SHIFT) {
                     mMask = RrAnimationStyle.prismShiftMask(mAccent);

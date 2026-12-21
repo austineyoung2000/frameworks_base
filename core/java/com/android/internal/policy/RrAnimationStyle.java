@@ -48,6 +48,7 @@ public final class RrAnimationStyle {
     public static final int GRAVITY_WELL = 10;
     public static final int PRISM_SHIFT = 11;
     public static final int DOMINO = 12;
+    public static final int INK_BLEED = 13;
 
     public static final int MIN_SPEED = 50;
     public static final int MAX_SPEED = 150;
@@ -62,7 +63,7 @@ public final class RrAnimationStyle {
         int value = read(context, key, DEFAULT, userId);
         if (WINDOW.equals(key) && (value == PIXEL_DISSOLVE || value == FRACTURE
                 || value == LIQUID_PEEL || value == GRAVITY_WELL || value == PRISM_SHIFT
-                || value == DOMINO)) return value;
+                || value == DOMINO || value == INK_BLEED)) return value;
         if (value < DEFAULT || value > BOUNCE) return DEFAULT;
         if ((TOAST_IN.equals(key) || TOAST_OUT.equals(key))
                 && (value == ROTATION || value == FLIP)) return DEFAULT;
@@ -313,6 +314,70 @@ public final class RrAnimationStyle {
                 + "    } "
                 + "    half4 result = mix(half4(0.,0.,0.,shadow),tile,half(cover)); "
                 + "    return result*half(1.-drop); "
+                + "}");
+        mask.setColorUniform("accent", accent);
+        return mask;
+    }
+
+    /** Shared liquid contour, edge refraction and accent for Shell and Animation Studio. */
+    public static android.graphics.RuntimeShader inkBleedMask(int accent) {
+        android.graphics.RuntimeShader mask = new android.graphics.RuntimeShader(
+                "uniform shader page; "
+                + "uniform float2 size; "
+                + "uniform float visibility; "
+                + "layout(color) uniform half4 accent; "
+                + "float bell(float v) { return exp(-v*v); } "
+                + "float3 drops(float2 p, float spacing, float t, float seed, float limit) { "
+                + "    float2 id = clamp(floor(p/spacing+.5),float2(-limit),float2(limit)); "
+                + "    float3 h = fract(id.xyx*.1031+seed); "
+                + "    h += dot(h,h.yzx+33.33); "
+                + "    h = fract((h.xxy+h.yzz)*h.zyx); "
+                + "    float2 v = p-spacing*(id+.32*(h.xy-.5)); "
+                + "    float radius = spacing*(.08+.21*h.z)*(1.-smoothstep(.42,.79,t)); "
+                + "    return float3(length(v)-radius, v/max(.001,length(v))); "
+                + "} "
+                + "float3 joinInk(float3 a, float3 b, float k) { "
+                + "    float f = clamp(.5+.5*(b.x-a.x)/k,0.,1.); "
+                + "    return mix(b,a,f)-float3(k*f*(1.-f),0.,0.); "
+                + "} "
+                + "half4 main(float2 xy) { "
+                + "    if (visibility >= 1.) return page.eval(xy); "
+                + "    if (visibility <= 0.) return half4(0.); "
+                + "    float t = 1.-visibility; "
+                + "    float f = smoothstep(0.,.92,t); "
+                + "    float unit = min(size.x,size.y); "
+                + "    float2 p = (xy-.5*size)/mix(.5*size,float2(.5*unit),f); "
+                + "    float wave = sin(3.141593*f); "
+                + "    float r = .086+1.55*(1.-f)*(1.-.42*f)-.10*smoothstep(.91,1.,t); "
+                + "    float2 a = p*float2(8.,6.)+float2(4.,3.)*t; "
+                + "    float2 b = p*float2(14.,-9.); "
+                + "    float wobble = .11*sin(a.x)*sin(a.y)+.09*sin(7.*p.y-3.*t)+.045*cos(b.x+b.y+6.*t); "
+                + "    float3 field = float3(length(p)-r+wave*wobble,p/max(.001,length(p))); "
+                + "    if (t < .79 && field.x > -.12) { "
+                + "        float stepSize = .48*(1.-.85*smoothstep(.26,.83,t)); "
+                + "        float3 big = drops(p,stepSize,t,.13,2.); "
+                + "        float3 small = drops(p+.063,stepSize*.52,t,.71,4.); "
+                + "        float fade = smoothstep(.63,.79,t); "
+                + "        float3 beads = joinInk(big,small,.025); "
+                + "        beads.x += .16*fade; "
+                + "        field = joinInk(field,beads,.09*(1.-fade)+.001); "
+                + "    } "
+                + "    float d = field.x; "
+                + "    if (d > .09) return half4(0.); "
+                + "    float tint = smoothstep(.45,.84,t); "
+                + "    if (d < -.18 && tint == 0.) return page.eval(xy); "
+                + "    float glow = bell(d/.026); "
+                + "    float shine = clamp(.5-dot(field.yz,float2(.30,.40)),0.,1.); "
+                + "    float edge = bell((d+.011)/.034); "
+                + "    float2 uv = xy-field.yz*(.021*unit*bell(d/.058)); "
+                + "    half4 face = page.eval(clamp(uv,float2(.5),size-.5)); "
+                + "    half3 liquid = accent.rgb*half(.6+.65*shine); "
+                + "    half3 rgb = mix(face.rgb,liquid*face.a,half(min(1.,edge+tint))); "
+                + "    rgb += half3(face.a*shine*(.84*shine*bell((d+.011)/.005)+.16*edge)); "
+                + "    half4 ink = half4(min(rgb,half3(face.a)),face.a); "
+                + "    half4 shadow = half4(accent.rgb*.16,.34)*half(glow); "
+                + "    float aa = 1.5/unit; "
+                + "    return mix(ink,shadow,half(smoothstep(-aa,aa,d)))*half(1.-smoothstep(.975,1.,t)); "
                 + "}");
         mask.setColorUniform("accent", accent);
         return mask;
