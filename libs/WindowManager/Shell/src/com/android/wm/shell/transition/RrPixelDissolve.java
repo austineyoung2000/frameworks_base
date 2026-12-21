@@ -24,6 +24,7 @@ import android.window.ScreenCapture.ScreenCaptureParams;
 import android.window.ScreenCaptureInternal;
 
 import com.android.internal.policy.RrAnimationStyle;
+import com.android.internal.policy.RrFracture;
 
 import java.util.concurrent.Executor;
 
@@ -31,6 +32,8 @@ import java.util.concurrent.Executor;
 final class RrPixelDissolve extends AlphaAnimation {
     private static final String TAG = "RrPixelDissolve";
     private final boolean mEnter;
+    private final boolean mUseFracture;
+    private RrFracture mFracture;
     private final Paint mPaint = new Paint();
     private SurfaceControl mOverlay;
     private Surface mSurface;
@@ -38,9 +41,10 @@ final class RrPixelDissolve extends AlphaAnimation {
     private boolean mClosed;
     private boolean mFailed;
 
-    RrPixelDissolve(boolean enter, int speed) {
+    RrPixelDissolve(boolean enter, int speed, int style) {
         super(enter ? 0f : 1f, enter ? 1f : 0f);
         mEnter = enter;
+        mUseFracture = style == RrAnimationStyle.FRACTURE;
         setInterpolator(new LinearInterpolator());
         setDuration(RrAnimationStyle.duration(300, speed));
     }
@@ -99,11 +103,15 @@ final class RrPixelDissolve extends AlphaAnimation {
                 mFailed = true;
                 return;
             }
-            mMask = RrAnimationStyle.pixelMask();
-            mMask.setFloatUniform("size", width, height);
-            mMask.setInputShader("page", new BitmapShader(page, Shader.TileMode.CLAMP,
-                    Shader.TileMode.CLAMP));
-            mPaint.setShader(mMask);
+            if (mUseFracture) {
+                mFracture = new RrFracture(page);
+            } else {
+                mMask = RrAnimationStyle.pixelMask();
+                mMask.setFloatUniform("size", width, height);
+                mMask.setInputShader("page", new BitmapShader(page, Shader.TileMode.CLAMP,
+                        Shader.TileMode.CLAMP));
+                mPaint.setShader(mMask);
+            }
             mSurface = new Surface(mOverlay);
         } catch (RuntimeException e) {
             mFailed = true;
@@ -128,11 +136,15 @@ final class RrPixelDissolve extends AlphaAnimation {
             return mEnter ? 0f : 1f;
         }
         try {
-            mMask.setFloatUniform("visibility", visibility);
             Canvas canvas = mSurface.lockHardwareCanvas();
             try {
                 canvas.drawColor(0, PorterDuff.Mode.CLEAR);
-                canvas.drawPaint(mPaint);
+                if (mFracture != null) {
+                    mFracture.draw(canvas, visibility);
+                } else {
+                    mMask.setFloatUniform("visibility", visibility);
+                    canvas.drawPaint(mPaint);
+                }
             } finally {
                 mSurface.unlockCanvasAndPost(canvas);
             }
@@ -153,6 +165,7 @@ final class RrPixelDissolve extends AlphaAnimation {
         if (mOverlay != null) mOverlay.release();
         mPaint.setShader(null);
         mMask = null;
+        mFracture = null;
         mSurface = null;
         mOverlay = null;
     }

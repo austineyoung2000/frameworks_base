@@ -43,6 +43,7 @@ public final class RrAnimationStyle {
     public static final int FADE = 5;
     public static final int BOUNCE = 6;
     public static final int PIXEL_DISSOLVE = 7;
+    public static final int FRACTURE = 8;
 
     public static final int MIN_SPEED = 50;
     public static final int MAX_SPEED = 150;
@@ -55,7 +56,7 @@ public final class RrAnimationStyle {
 
     public static int style(Context context, String key, int userId) {
         int value = read(context, key, DEFAULT, userId);
-        if (value == PIXEL_DISSOLVE && WINDOW.equals(key)) return value;
+        if ((value == PIXEL_DISSOLVE || value == FRACTURE) && WINDOW.equals(key)) return value;
         if (value < DEFAULT || value > BOUNCE) return DEFAULT;
         if ((TOAST_IN.equals(key) || TOAST_OUT.equals(key))
                 && (value == ROTATION || value == FLIP)) return DEFAULT;
