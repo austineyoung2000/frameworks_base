@@ -679,18 +679,34 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                     Log.i("RrPixelDissolve", "Selected surface effect: appear="
                             + (rrHome != null ? rrHome.opening : TransitionUtil.isOpeningType(type))
                             + " entering=" + pixels.isEntering() + " mode=" + mode);
-                    if (rrHome == null && !pixels.isEntering() && TransitionUtil.isOpeningType(type)) {
-                        // For forward Fracture/Pixel Dissolve put the old page above the
-                        // destination. The normal CLOSE ordering already does this on back.
-                        startTransaction.setLayer(effectParent == animRoot.getLeash()
-                                ? change.getLeash() : effectParent,
-                                2 * info.getChanges().size() + 1);
+                    // A mask must not depend on its live source's relative Z/visibility.
+                    // In particular, the previous forward-destructive layer (2 * count + 1)
+                    // could tie the new page for topmost Z and hide the whole effect.
+                    final int count = info.getChanges().size();
+                    final int foregroundLayer = RrSurfaceLayerOrder.foregroundLayer(count, i);
+                    final boolean wrapped = effectParent != animRoot.getLeash();
+                    final int maskLayer = wrapped ? RrSurfaceLayerOrder.WRAPPED_MASK_LAYER
+                            : RrSurfaceLayerOrder.maskLayer(count, i);
+                    if (wrapped) {
+                        startTransaction.setLayer(effectParent, foregroundLayer)
+                                .setLayer(change.getLeash(), RrSurfaceLayerOrder.WRAPPED_LIVE_LAYER);
+                    } else if (change.getParent() == null) {
+                        // Only raise a root-level RR foreground. Do not change the relative
+                        // ordering inside an unrelated parent task/display hierarchy.
+                        startTransaction.setLayer(change.getLeash(), foregroundLayer);
                     }
-                    pixels.prepare(change.getLeash(), effectParent, clipRect,
-                            animRelOffset, startTransaction, finishTransaction,
+                    Log.i("RrPixelDissolve", "Compositing: foreground=" + foregroundLayer
+                            + " mask=" + maskLayer + " wrapped=" + wrapped
+                            + " participant=" + i + "/" + count);
+                    pixels.prepare(change.getLeash(), effectParent, clipRect, animRelOffset,
+                            maskLayer, startTransaction, finishTransaction,
                             winAnim.getAnimator(), mAnimExecutor);
                 } else if (a instanceof RrPixelDissolve) {
                     Log.i("RrPixelDissolve", "Using window fade: rotated or non-app change");
+                } else if (a instanceof RrPixelDissolve.Backdrop) {
+                    // The opposite page must already be visible when holes appear in the mask,
+                    // including during the capture gate. Never wait for its first animation tick.
+                    startTransaction.show(change.getLeash()).setAlpha(change.getLeash(), 1f);
                 }
                 if (effectParent != animRoot.getLeash()) effectParent.release();
                 animations.add(winAnim);
@@ -1071,7 +1087,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                     RrAnimationStyle.windowKey(rrHome.opening), UserHandle.USER_CURRENT);
             final int speed = RrAnimationStyle.speed(mContext, RrAnimationStyle.WINDOW_SPEED,
                     UserHandle.USER_CURRENT);
-            a = change == rrHome.home ? RrAnimationStyle.stationaryWindow(speed)
+            a = change == rrHome.home ? createRrBackdropAnimation(style, speed)
                     : createRrForegroundAnimation(style, rrHome.opening, speed);
         } else if ((rrAnimation = loadRrWindowAnimation(type, info, change, isDreamTransition)) != null) {
             a = rrAnimation;
@@ -1277,8 +1293,13 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
         final boolean destroyOutgoing = opening && RrAnimationStyle.destroysOutgoingWindow(style)
                 && hasRrOpeningPair(info, change);
         final boolean foreground = destroyOutgoing ? !enteringChange : enteringChange == opening;
-        if (!foreground) return RrAnimationStyle.stationaryWindow(speed);
+        if (!foreground) return createRrBackdropAnimation(style, speed);
         return createRrForegroundAnimation(style, enteringChange, speed);
+    }
+
+    private Animation createRrBackdropAnimation(int style, int speed) {
+        return RrAnimationStyle.isSurfaceStyle(style) ? new RrPixelDissolve.Backdrop(speed)
+                : RrAnimationStyle.stationaryWindow(speed);
     }
 
     private Animation createRrForegroundAnimation(int style, boolean entering, int speed) {

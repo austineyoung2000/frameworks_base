@@ -33,11 +33,23 @@ final class RrPixelDissolve extends AlphaAnimation {
     // Wait for the first rendered mask, not a fixed number of frames. Preparation is separate
     // from the selected effect duration and cannot stall the transition indefinitely.
     private static final long MAX_CAPTURE_PREPARE_MS = 240;
+    private static final long INCOMING_BUFFER_WAIT_MS = 16;
+    private static final long CAPTURE_RETRY_MS = 24;
+
+    /** Marker for the live page behind a surface effect, never used by native animations. */
+    static final class Backdrop extends AlphaAnimation {
+        Backdrop(int speed) {
+            super(1f, 1f);
+            setDuration(RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, speed));
+        }
+    }
+
     private final boolean mEnter;
     private final int mStyle;
     private final int mAccent;
     private RrFracture mFracture;
     private final Paint mPaint = new Paint();
+    private final RrSurfaceCaptureAttempts mCaptureAttempts = new RrSurfaceCaptureAttempts();
     private SurfaceControl mOverlay;
     private Surface mSurface;
     private RuntimeShader mMask;
@@ -59,7 +71,7 @@ final class RrPixelDissolve extends AlphaAnimation {
         return mEnter;
     }
 
-    void prepare(SurfaceControl leash, SurfaceControl root, Rect crop, Point offset,
+    void prepare(SurfaceControl leash, SurfaceControl root, Rect crop, Point offset, int maskLayer,
             SurfaceControl.Transaction start, SurfaceControl.Transaction finish,
             ValueAnimator animator, ShellExecutor animationExecutor) {
         final int w = crop.width();
@@ -82,33 +94,75 @@ final class RrPixelDissolve extends AlphaAnimation {
                     .setBufferSize(w, h).setFormat(PixelFormat.RGBA_8888)
                     .setOpaque(false).setHidden(true).build();
             finish.reparent(mOverlay, null);
-            start.setRelativeLayer(mOverlay, leash, 1).setPosition(mOverlay, offset.x, offset.y);
-            start.setAlpha(leash, mEnter ? 0f : 1f);
-            // The leash is assembled by start; capturing before that transaction commits can
-            // grab a stale or empty page. Never block the Shell main or animation thread.
+            // The overlay is a sibling with its own absolute layer; it must not be
+            // traversed or hidden as a relative child of the source during capture/playback.
+            start.setLayer(mOverlay, maskLayer).setPosition(mOverlay, offset.x, offset.y);
+            start.show(leash).setAlpha(leash, mEnter ? 0f : 1f);
+            // Commit the new leash hierarchy before capturing. A newly opening app can
+            // need another frame for its content buffer to latch.
             start.addTransactionCommittedListener(animationExecutor, () -> {
                 if (mClosed || mFailed) return;
-                try {
-                    // Never request secure or protected pixels. Only the changing app, never the display.
-                    final var args = new ScreenCaptureInternal.LayerCaptureArgs.Builder(leash)
-                            .setChildrenOnly(true)
-                            .setSourceCrop(crop)
-                            .setSecureContentPolicy(ScreenCaptureParams.SECURE_CONTENT_POLICY_THROW_EXCEPTION)
-                            .setProtectedContentPolicy(
-                                    ScreenCaptureParams.PROTECTED_CONTENT_POLICY_THROW_EXCEPTION)
-                            .build();
-                    int result = ScreenCaptureInternal.captureLayers(args,
-                            new ScreenCaptureInternal.ScreenCaptureListener((shot, status) ->
-                                    animationExecutor.execute(() -> receive(shot, status, w, h))));
-                    if (result != 0) fail("capture request status=" + result);
-                } catch (RuntimeException e) {
-                    Log.w(TAG, "Capture failed", e);
-                    fail("capture exception");
+                if (mEnter) {
+                    animationExecutor.executeDelayed(
+                            () -> requestCapture(leash, crop, animationExecutor),
+                            INCOMING_BUFFER_WAIT_MS);
+                } else {
+                    requestCapture(leash, crop, animationExecutor);
                 }
             });
         } catch (RuntimeException e) {
             Log.w(TAG, "Cannot create effect surface", e);
             fail("effect surface preparation failed");
+        }
+    }
+
+    private void requestCapture(SurfaceControl leash, Rect crop, ShellExecutor executor) {
+        if (mClosed || mFailed || mSurface != null) return;
+        final int attempt = mCaptureAttempts.begin();
+        if (attempt == 0) return;
+        Log.i(TAG, "Capture request: style=" + mStyle + " entering=" + mEnter
+                + " attempt=" + attempt);
+        final int result;
+        try {
+            // Never request secure/protected pixels or capture the display itself.
+            final var args = new ScreenCaptureInternal.LayerCaptureArgs.Builder(leash)
+                    .setChildrenOnly(true)
+                    .setSourceCrop(crop)
+                    .setSecureContentPolicy(ScreenCaptureParams.SECURE_CONTENT_POLICY_THROW_EXCEPTION)
+                    .setProtectedContentPolicy(
+                            ScreenCaptureParams.PROTECTED_CONTENT_POLICY_THROW_EXCEPTION)
+                    .build();
+            result = ScreenCaptureInternal.captureLayers(args,
+                    new ScreenCaptureInternal.ScreenCaptureListener((shot, status) ->
+                            executor.execute(() -> receive(shot, status, attempt,
+                                    leash, crop, executor))));
+        } catch (RuntimeException e) {
+            if (claimCaptureResult(attempt)) {
+                Log.w(TAG, "Capture failed", e);
+                fail("capture exception");
+            }
+            return;
+        }
+        if (result != 0 && claimCaptureResult(attempt)) {
+            // Do not repeat permission/secure content failures. Only retry transient
+            // source-not-ready status codes, and only within the existing capture deadline.
+            captureFailure("capture request status=" + result,
+                    RrSurfaceCaptureAttempts.isTransientStatus(result), leash, crop, executor);
+        }
+    }
+
+    private boolean claimCaptureResult(int attempt) {
+        return !mClosed && !mFailed && mCaptureAttempts.claim(attempt);
+    }
+
+    private void captureFailure(String reason, boolean retryable, SurfaceControl leash, Rect crop,
+            ShellExecutor executor) {
+        if (mClosed || mFailed) return;
+        if (retryable && mCaptureAttempts.canRetry()) {
+            Log.i(TAG, "Retrying capture: style=" + mStyle + " entering=" + mEnter + " " + reason);
+            executor.executeDelayed(() -> requestCapture(leash, crop, executor), CAPTURE_RETRY_MS);
+        } else {
+            fail(reason);
         }
     }
 
@@ -139,18 +193,28 @@ final class RrPixelDissolve extends AlphaAnimation {
     }
 
     private void receive(ScreenCaptureInternal.ScreenshotHardwareBuffer shot, int status,
-            int width, int height) {
-        if (shot == null || shot.getHardwareBuffer() == null) {
-            fail("empty capture status=" + status);
-            return;
-        }
-        try (HardwareBuffer buffer = shot.getHardwareBuffer()) {
-            if (mClosed || mFailed) return;
-            if (status != 0 || shot.containsSecureLayers() || shot.containsHdrLayers()
-                    || buffer.getWidth() != width || buffer.getHeight() != height) {
-                fail("capture rejected status=" + status + " secure=" + shot.containsSecureLayers()
-                        + " hdr=" + shot.containsHdrLayers() + " size=" + buffer.getWidth()
-                        + "x" + buffer.getHeight() + " expected=" + width + "x" + height);
+            int attempt, SurfaceControl leash, Rect crop, ShellExecutor executor) {
+        final int width = crop.width();
+        final int height = crop.height();
+        // Even a rejected or late callback owns a buffer that must be closed.
+        try (HardwareBuffer buffer = shot == null ? null : shot.getHardwareBuffer()) {
+            if (!claimCaptureResult(attempt)) return;
+            if (shot != null && (shot.containsSecureLayers() || shot.containsHdrLayers())) {
+                fail("capture rejected secure=" + shot.containsSecureLayers()
+                        + " hdr=" + shot.containsHdrLayers());
+                return;
+            }
+            if (buffer == null) {
+                captureFailure("empty capture status=" + status,
+                        status == 0 || RrSurfaceCaptureAttempts.isTransientStatus(status),
+                        leash, crop, executor);
+                return;
+            }
+            if (status != 0 || buffer.getWidth() != width || buffer.getHeight() != height) {
+                captureFailure("capture rejected status=" + status + " size=" + buffer.getWidth()
+                        + "x" + buffer.getHeight() + " expected=" + width + "x" + height,
+                        status == 0 || RrSurfaceCaptureAttempts.isTransientStatus(status),
+                        leash, crop, executor);
                 return;
             }
             Bitmap page = Bitmap.wrapHardwareBuffer(buffer, shot.getColorSpace());
