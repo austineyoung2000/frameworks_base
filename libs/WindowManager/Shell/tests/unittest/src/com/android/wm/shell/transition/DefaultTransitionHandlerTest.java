@@ -16,10 +16,14 @@
 
 package com.android.wm.shell.transition;
 
+import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.view.WindowManager.TRANSIT_CHANGE;
+import static android.view.WindowManager.TRANSIT_CLOSE;
+import static android.view.WindowManager.TRANSIT_FLAG_IS_RECENTS;
+import static android.view.WindowManager.TRANSIT_TO_FRONT;
 import static android.view.WindowManager.TRANSIT_FLAG_KEYGUARD_APPEARING;
 import static android.view.WindowManager.TRANSIT_OPEN;
 import static android.view.WindowManager.TRANSIT_SLEEP;
@@ -29,6 +33,8 @@ import static android.window.TransitionInfo.FLAG_TRANSLUCENT;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyFloat;
@@ -43,6 +49,7 @@ import static org.mockito.Mockito.when;
 
 import android.animation.ValueAnimator;
 import android.app.ActivityManager.RunningTaskInfo;
+import android.app.IApplicationThread;
 import android.content.Context;
 import android.graphics.Point;
 import android.graphics.PointF;
@@ -54,6 +61,8 @@ import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.util.Log;
 import android.view.SurfaceControl;
 import android.view.animation.AlphaAnimation;
+import android.window.IRemoteTransition;
+import android.window.RemoteTransition;
 import android.window.TransitionInfo;
 import android.window.WindowContainerToken;
 
@@ -572,6 +581,69 @@ public class DefaultTransitionHandlerTest extends ShellTestCase {
                 MockTransactionPool.create(),
                 token,
                 mock(Transitions.TransitionFinishCallback.class));
+    }
+
+    @Test
+    public void rrHomeLaunch_usesAppAppearAndOnlyQuickstepRemote() {
+        RunningTaskInfo home = createTaskInfo(20);
+        home.topActivityType = ACTIVITY_TYPE_HOME;
+        home.configuration.windowConfiguration.setActivityType(ACTIVITY_TYPE_HOME);
+        TransitionInfo.Change appChange = new ChangeBuilder(createTaskInfo(21), TRANSIT_OPEN)
+                .build();
+        TransitionInfo.Change homeChange = new ChangeBuilder(home, TRANSIT_TO_BACK)
+                .setFlags(TransitionInfo.FLAG_SHOW_WALLPAPER | TransitionInfo.FLAG_TRANSLUCENT)
+                .build();
+        TransitionInfo info = new TransitionInfoBuilder(TRANSIT_OPEN)
+                .addChange(appChange).addChange(homeChange).build();
+
+        RrHomeTransition plan = RrHomeTransition.find(info);
+        assertNotNull(plan);
+        assertTrue(plan.opening);
+        assertEquals(appChange, plan.app);
+        assertEquals(homeChange, plan.home);
+        IRemoteTransition remote = mock(IRemoteTransition.class);
+        IApplicationThread appThread = mock(IApplicationThread.class);
+        assertTrue(plan.isLauncherRemote(new RemoteTransition(remote, appThread,
+                "QuickstepLaunch")));
+        assertFalse(plan.isLauncherRemote(new RemoteTransition(remote, appThread,
+                "QuickstepLaunchHome")));
+        assertFalse(plan.isLauncherRemote(new RemoteTransition(remote, appThread,
+                "OtherAppTransition")));
+    }
+
+    @Test
+    public void rrHomeReturn_toFrontUsesAppDisappearNotAppear() {
+        RunningTaskInfo home = createTaskInfo(20);
+        home.topActivityType = ACTIVITY_TYPE_HOME;
+        home.configuration.windowConfiguration.setActivityType(ACTIVITY_TYPE_HOME);
+        TransitionInfo info = new TransitionInfoBuilder(TRANSIT_TO_FRONT)
+                .addChange(new ChangeBuilder(home, TRANSIT_TO_FRONT).build())
+                .addChange(new ChangeBuilder(createTaskInfo(21), TRANSIT_TO_BACK).build())
+                .build();
+        RrHomeTransition plan = RrHomeTransition.find(info);
+        assertNotNull(plan);
+        assertFalse(plan.opening);
+        assertTrue(plan.isLauncherRemote(new RemoteTransition(mock(IRemoteTransition.class),
+                mock(IApplicationThread.class), "QuickstepLaunchHome")));
+    }
+
+    @Test
+    public void rrHomeReturn_rejectsSpecialTransitions() {
+        RunningTaskInfo home = createTaskInfo(20);
+        home.topActivityType = ACTIVITY_TYPE_HOME;
+        home.configuration.windowConfiguration.setActivityType(ACTIVITY_TYPE_HOME);
+        TransitionInfo.Change launcher = new ChangeBuilder(home, TRANSIT_TO_FRONT).build();
+        TransitionInfo.Change closingApp = new ChangeBuilder(createTaskInfo(21), TRANSIT_CLOSE)
+                .build();
+        TransitionInfo.Change predictive = new ChangeBuilder(createTaskInfo(22), TRANSIT_CLOSE)
+                .setFlags(TransitionInfo.FLAG_BACK_GESTURE_ANIMATED).build();
+        assertNull(RrHomeTransition.find(new TransitionInfoBuilder(TRANSIT_TO_FRONT,
+                TRANSIT_FLAG_IS_RECENTS).addChange(launcher).addChange(closingApp).build()));
+        assertNull(RrHomeTransition.find(new TransitionInfoBuilder(TRANSIT_TO_FRONT)
+                .addChange(launcher).addChange(predictive).build()));
+        assertNull(RrHomeTransition.find(new TransitionInfoBuilder(TRANSIT_TO_FRONT)
+                .addChange(launcher).addChange(closingApp)
+                .addChange(new ChangeBuilder(createTaskInfo(23), TRANSIT_CLOSE).build()).build()));
     }
 
     private static RunningTaskInfo createTaskInfo(int taskId) {

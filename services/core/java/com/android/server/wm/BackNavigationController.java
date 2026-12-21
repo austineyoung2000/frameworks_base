@@ -487,7 +487,10 @@ class BackNavigationController {
             // with no remote preview the client callback finishes the Activity normally.
             if (prepareAnimation && !isOccluded && !currentTask.inMultiWindowMode()
                     && (backType == BackNavigationInfo.TYPE_CROSS_ACTIVITY
-                            || backType == BackNavigationInfo.TYPE_CROSS_TASK)
+                            || backType == BackNavigationInfo.TYPE_CROSS_TASK
+                            || (backType == BackNavigationInfo.TYPE_RETURN_TO_HOME
+                                    && prevTask != null && !prevTask.inMultiWindowMode()
+                                    && !currentActivity.info.supportsPictureInPicture()))
                     && currentActivity.getTaskFragment() != null
                     && currentActivity.getTaskFragment().asTask() != null
                     && RrAnimationStyle.style(wmService.mContext, RrAnimationStyle.WINDOW_EXIT,

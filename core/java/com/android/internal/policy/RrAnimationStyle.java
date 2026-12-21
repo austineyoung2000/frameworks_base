@@ -28,6 +28,7 @@ import android.view.animation.TranslateAnimation;
 
 /** Shared, bounded RR animation settings and effects. @hide */
 public final class RrAnimationStyle {
+    public static final String ENABLED = "rr_animation_studio_enabled";
     public static final String WINDOW = "rr_animation_window";
     public static final String WINDOW_EXIT = "rr_animation_window_exit";
     public static final String WINDOW_SPEED = "rr_animation_window_speed";
@@ -70,7 +71,17 @@ public final class RrAnimationStyle {
         return opening ? WINDOW : WINDOW_EXIT;
     }
 
+    /** Animation Studio is opt-in; an unset or disabled switch means native animations. */
+    public static boolean isEnabled(Context context, int userId) {
+        return read(context, ENABLED, 0, userId) == 1;
+    }
+
+    /** Effective style for every runtime consumer. Previews use configuredStyle instead. */
     public static int style(Context context, String key, int userId) {
+        return isEnabled(context, userId) ? configuredStyle(context, key, userId) : DEFAULT;
+    }
+
+    public static int configuredStyle(Context context, String key, int userId) {
         final boolean windowExit = WINDOW_EXIT.equals(key);
         int value = read(context, key, windowExit ? Integer.MIN_VALUE : DEFAULT, userId);
         // Until the user saves an independent exit style, retain the legacy shared style.
