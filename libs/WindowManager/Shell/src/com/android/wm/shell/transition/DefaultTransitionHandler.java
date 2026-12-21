@@ -1088,7 +1088,8 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                     if (enter != isOpeningType) {
                         a = RrAnimationStyle.stationaryWindow(speed);
                     } else if (style == RrAnimationStyle.PIXEL_DISSOLVE
-                            || style == RrAnimationStyle.FRACTURE) {
+                            || style == RrAnimationStyle.FRACTURE
+                            || style == RrAnimationStyle.LIQUID_PEEL) {
                         a = new RrPixelDissolve(enter, speed, style);
                     } else {
                         a = RrAnimationStyle.windowAnimation(style, enter, speed);

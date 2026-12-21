@@ -32,7 +32,7 @@ import java.util.concurrent.Executor;
 final class RrPixelDissolve extends AlphaAnimation {
     private static final String TAG = "RrPixelDissolve";
     private final boolean mEnter;
-    private final boolean mUseFracture;
+    private final int mStyle;
     private RrFracture mFracture;
     private final Paint mPaint = new Paint();
     private SurfaceControl mOverlay;
@@ -44,7 +44,7 @@ final class RrPixelDissolve extends AlphaAnimation {
     RrPixelDissolve(boolean enter, int speed, int style) {
         super(enter ? 0f : 1f, enter ? 1f : 0f);
         mEnter = enter;
-        mUseFracture = style == RrAnimationStyle.FRACTURE;
+        mStyle = style;
         setInterpolator(new LinearInterpolator());
         setDuration(RrAnimationStyle.duration(300, speed));
     }
@@ -103,10 +103,11 @@ final class RrPixelDissolve extends AlphaAnimation {
                 mFailed = true;
                 return;
             }
-            if (mUseFracture) {
+            if (mStyle == RrAnimationStyle.FRACTURE) {
                 mFracture = new RrFracture(page);
             } else {
-                mMask = RrAnimationStyle.pixelMask();
+                mMask = mStyle == RrAnimationStyle.LIQUID_PEEL
+                        ? RrAnimationStyle.liquidPeelMask() : RrAnimationStyle.pixelMask();
                 mMask.setFloatUniform("size", width, height);
                 mMask.setInputShader("page", new BitmapShader(page, Shader.TileMode.CLAMP,
                         Shader.TileMode.CLAMP));

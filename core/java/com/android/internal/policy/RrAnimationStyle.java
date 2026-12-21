@@ -44,6 +44,7 @@ public final class RrAnimationStyle {
     public static final int BOUNCE = 6;
     public static final int PIXEL_DISSOLVE = 7;
     public static final int FRACTURE = 8;
+    public static final int LIQUID_PEEL = 9;
 
     public static final int MIN_SPEED = 50;
     public static final int MAX_SPEED = 150;
@@ -56,7 +57,8 @@ public final class RrAnimationStyle {
 
     public static int style(Context context, String key, int userId) {
         int value = read(context, key, DEFAULT, userId);
-        if ((value == PIXEL_DISSOLVE || value == FRACTURE) && WINDOW.equals(key)) return value;
+        if (WINDOW.equals(key) && (value == PIXEL_DISSOLVE || value == FRACTURE
+                || value == LIQUID_PEEL)) return value;
         if (value < DEFAULT || value > BOUNCE) return DEFAULT;
         if ((TOAST_IN.equals(key) || TOAST_OUT.equals(key))
                 && (value == ROTATION || value == FLIP)) return DEFAULT;
@@ -101,6 +103,50 @@ public final class RrAnimationStyle {
                 + " float order = clamp((wave + .36 * noise) / 1.36, .02, .98);"
                 + " float a = smoothstep(-.02, .02, order + visibility - 1.);"
                 + " return page.eval(xy) * half(a); }");
+    }
+
+    /** Sample the front and folded back of the same page along a moving curved crease. */
+    public static android.graphics.RuntimeShader liquidPeelMask() {
+        return new android.graphics.RuntimeShader(
+                "uniform shader page; "
+                + "uniform float2 size; "
+                + "uniform float visibility; "
+                + "float bell(float v) { return exp(-v*v); } "
+                + "half4 main(float2 xy) { "
+                + "    if (visibility >= 1.) return page.eval(xy); "
+                + "    if (visibility <= 0.) return half4(0.); "
+                + "    float t = smoothstep(0., 1., 1. - visibility); "
+                + "    float wave = sin(3.141593 * t); "
+                + "    float unit = min(size.x, size.y); "
+                + "    float nx = .58 + .16 * wave; "
+                + "    float2 n = float2(nx, sqrt(1. - nx*nx)); "
+                + "    float radius = unit * (.103 + .157 * wave); "
+                + "    float base = mix(dot(size, n) + .021*unit, -radius - .042*unit, t); "
+                + "    float z = dot(xy, float2(n.y, -n.x)) / unit; "
+                + "    float d = dot(xy, n) - base - .09*unit*wave*sin(2.16*z + 4.*t); "
+                + "    if (d > radius) return half4(0., 0., 0., .68*exp(-15.*(d-radius)/unit)); "
+                + "    float r = d / radius; "
+                + "    float angle = asin(clamp(r, 0., 1.)); "
+                + "    float back = r > .67546 ? (3.141593-angle)*radius - d "
+                + "            : 2.4*radius + (.67546*radius-d)*.76 - d; "
+                + "    float2 uv = xy + n*back; "
+                + "    float edge = min(size.x-uv.x, size.y-uv.y) / unit; "
+                + "    float shine = .275*bell((r-.88)*15.) + .5*bell((r-.998)*160.); "
+                + "    if (edge >= 0.) { "
+                + "        half4 sheet = page.eval(uv); "
+                + "        half4 under = page.eval(xy + n*(.019*unit)); "
+                + "        float reflection = exp(-9.*abs(r-.54-.16*sin(3.6*z+6.*t))); "
+                + "        float gloss = .17*reflection + shine + .4*bell(edge*300.) + .09*bell((r-.2)*4.); "
+                + "        half3 tint = half3(.937, .51, .678); "
+                + "        half3 glass = .32*sheet.rgb + sheet.a*(.51*tint + .17*under.rgb); "
+                + "        half3 rgb = glass*(.74+.25*bell((r-.48)*2.6)) + sheet.a*gloss; "
+                + "        return half4(min(rgb, half3(sheet.a)), sheet.a); "
+                + "    } "
+                + "    half4 front = page.eval(xy + n*(angle*radius - max(0.,d))); "
+                + "    float bend = max(0.,r); "
+                + "    float shade = (1.-.34*bend*bend*bend)*(1.-.36*exp(edge*22.5)); "
+                + "    return half4(min(half3(front.a), front.rgb*shade + front.a*shine), front.a); "
+                + "}");
     }
 
     /** Surface-safe affine effects (no perspective matrix on SurfaceControl). */
