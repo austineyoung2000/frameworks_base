@@ -193,7 +193,7 @@ public final class ColorDisplayManager {
 
     /** @hide */
     public static boolean supportsPixelColorPresets(Resources res) {
-        if (!RrPixelDevice.isPixel()
+        if (!(RrPixelDevice.isPixel() || RrPixelDevice.isExperimentalNx809jDevice())
                 || !res.getBoolean(R.bool.config_setColorTransformAccelerated)
                 || res.getIntArray(R.array.config_rrPixelColorPresets).length
                         != (COLOR_MODE_READING - COLOR_MODE_X_REALITY + 1) * 7) {

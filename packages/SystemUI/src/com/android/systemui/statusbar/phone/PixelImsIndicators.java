@@ -43,7 +43,7 @@ final class PixelImsIndicators {
     private boolean wifiVisible;
 
     static void start(Context context, StatusBarIconController icons) {
-        if (!RrPixelDevice.isPhone() || !context.getPackageManager().hasSystemFeature(
+        if (!RrPixelDevice.supportsPortablePhoneFeatures(context) || !context.getPackageManager().hasSystemFeature(
                 "org.resurrectedremix.feature.PIXEL_INDICATORS")) return;
         new PixelImsIndicators(context, icons).observe();
     }

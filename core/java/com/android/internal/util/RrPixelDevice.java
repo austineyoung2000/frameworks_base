@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.android.internal.util;
 
+import android.content.Context;
 import android.os.Build;
 
 /**
@@ -26,6 +27,22 @@ public final class RrPixelDevice {
             case "cubs", "grizzly", "kodiak", "yogi" -> true;
             default -> false;
         };
+    }
+
+    /** Exact non-Pixel device identity; this must never be used by hardware gates. */
+    public static boolean isExperimentalNx809jDevice() {
+        return "nubia".equalsIgnoreCase(Build.MANUFACTURER) && "NX809J".equals(Build.DEVICE);
+    }
+
+    /** Callers must also check their individual portable-feature marker. */
+    public static boolean supportsPortableFeatures(Context context) {
+        return isPixel() || (isExperimentalNx809jDevice()
+                && context.getPackageManager().hasSystemFeature(
+                        "org.resurrectedremix.feature.PIXEL_EXPERIMENTAL_NX809J"));
+    }
+
+    public static boolean supportsPortablePhoneFeatures(Context context) {
+        return supportsPortableFeatures(context) && !"tangorpro".equals(Build.DEVICE);
     }
 
     public static boolean isPhone() {

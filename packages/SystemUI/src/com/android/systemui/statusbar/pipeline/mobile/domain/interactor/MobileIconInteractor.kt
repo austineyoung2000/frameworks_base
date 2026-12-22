@@ -250,7 +250,7 @@ class MobileIconInteractorImpl(
 
     // Keep the carrier mapping unless a Pixel user explicitly requests the LTE+ label.
     private fun pixelLtePlus(): Flow<Boolean> {
-        if (!RrPixelDevice.isPhone() ||
+        if (!RrPixelDevice.supportsPortablePhoneFeatures(context) ||
             !context.packageManager.hasSystemFeature("org.resurrectedremix.feature.PIXEL_INDICATORS")
         ) {
             return flowOf(false)

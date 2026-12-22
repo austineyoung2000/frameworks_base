@@ -524,7 +524,7 @@ public final class ColorDisplayService extends SystemService {
         // Listen for external changes to any of the settings.
         createContentObserver();
         final ContentResolver cr = getContext().getContentResolver();
-        mPixelSaturationEnabled = RrPixelDevice.isPixel()
+        mPixelSaturationEnabled = RrPixelDevice.supportsPortableFeatures(getContext())
                 && getContext().getPackageManager().hasSystemFeature(
                         "org.resurrectedremix.feature.PIXEL_SATURATION");
         if (mPixelSaturationEnabled) {
