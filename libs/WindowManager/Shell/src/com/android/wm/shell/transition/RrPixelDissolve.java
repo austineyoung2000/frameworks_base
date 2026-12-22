@@ -4,9 +4,11 @@ package com.android.wm.shell.transition;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.app.ActivityManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
@@ -15,7 +17,9 @@ import android.graphics.Rect;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.hardware.HardwareBuffer;
+import android.os.Build;
 import android.util.Log;
+import android.view.Choreographer;
 import android.view.Surface;
 import android.view.SurfaceControl;
 import android.view.animation.AlphaAnimation;
@@ -57,6 +61,10 @@ final class RrPixelDissolve extends AlphaAnimation {
     private boolean mFailed;
     private boolean mReportedFirstFrame;
     private RrSurfaceCaptureGate mCaptureGate;
+    private RrSurfaceResolution.Plan mResolution;
+    private final RrSurfaceResolution.FrameStats mFrameStats =
+            new RrSurfaceResolution.FrameStats();
+    private boolean mPlaybackCompleted;
 
     RrPixelDissolve(boolean enter, int speed, int style, int accent) {
         super(enter ? 0f : 1f, enter ? 1f : 0f);
@@ -72,31 +80,45 @@ final class RrPixelDissolve extends AlphaAnimation {
     }
 
     void prepare(SurfaceControl leash, SurfaceControl root, Rect crop, Point offset, int maskLayer,
-            SurfaceControl.Transaction start, SurfaceControl.Transaction finish,
+            int displayId, SurfaceControl.Transaction start, SurfaceControl.Transaction finish,
             ValueAnimator animator, ShellExecutor animationExecutor) {
         final int w = crop.width();
         final int h = crop.height();
-        if (animator.getDuration() == 0 || crop.isEmpty() || (long) w * h > 5000000L) {
+        if (animator.getDuration() == 0 || crop.isEmpty()) {
             markFailure("invalid or unsupported capture bounds=" + w + "x" + h
                     + " duration=" + animator.getDuration());
             return;
         }
+        final boolean lowMemory = !ActivityManager.isHighEndGfx();
+        // Media performance class is a conservative capability hint, not a GPU benchmark.
+        // Unclassified devices start at full quality too, then use sustained draw feedback.
+        final boolean highQuality = !lowMemory
+                && Build.VERSION.MEDIA_PERFORMANCE_CLASS >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
+        mResolution = RrSurfaceResolution.choose(displayId, mStyle, w, h, lowMemory, highQuality);
         Log.i(TAG, "Preparing: style=" + mStyle + " entering=" + mEnter
-                + " size=" + w + "x" + h + " duration=" + animator.getDuration());
+                + " size=" + w + "x" + h + " duration=" + animator.getDuration()
+                + " render=" + mResolution.width + "x" + mResolution.height
+                + " qualityLevel=" + mResolution.level + " highQuality=" + highQuality);
         mCaptureGate = new RrSurfaceCaptureGate(animationExecutor, MAX_CAPTURE_PREPARE_MS,
                 () -> markFailure("capture deadline expired"));
         animator.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator animation) { release(); }
-            @Override public void onAnimationCancel(Animator animation) { release(); }
+            @Override public void onAnimationEnd(Animator animation) { release(true); }
+            @Override public void onAnimationCancel(Animator animation) { release(false); }
         });
         try {
             mOverlay = new SurfaceControl.Builder().setName(TAG).setParent(root)
-                    .setBufferSize(w, h).setFormat(PixelFormat.RGBA_8888)
+                    .setBufferSize(mResolution.width, mResolution.height)
+                    .setFormat(PixelFormat.RGBA_8888)
                     .setOpaque(false).setHidden(true).build();
             finish.reparent(mOverlay, null);
             // The overlay is a sibling with its own absolute layer; it must not be
             // traversed or hidden as a relative child of the source during capture/playback.
             start.setLayer(mOverlay, maskLayer).setPosition(mOverlay, offset.x, offset.y);
+            // Scale only the dedicated effect buffer back to its original bounds.
+            // The live app, pane position, and foreground/mask Z ordering do not change.
+            if (mResolution.isScaled()) {
+                start.setMatrix(mOverlay, mResolution.expandX(), 0f, 0f, mResolution.expandY());
+            }
             start.show(leash).setAlpha(leash, mEnter ? 0f : 1f);
             // Commit the new leash hierarchy before capturing. A newly opening app can
             // need another frame for its content buffer to latch.
@@ -128,6 +150,7 @@ final class RrPixelDissolve extends AlphaAnimation {
             final var args = new ScreenCaptureInternal.LayerCaptureArgs.Builder(leash)
                     .setChildrenOnly(true)
                     .setSourceCrop(crop)
+                    .setFrameScale(mResolution.captureScaleX(), mResolution.captureScaleY())
                     .setSecureContentPolicy(ScreenCaptureParams.SECURE_CONTENT_POLICY_THROW_EXCEPTION)
                     .setProtectedContentPolicy(
                             ScreenCaptureParams.PROTECTED_CONTENT_POLICY_THROW_EXCEPTION)
@@ -194,8 +217,8 @@ final class RrPixelDissolve extends AlphaAnimation {
 
     private void receive(ScreenCaptureInternal.ScreenshotHardwareBuffer shot, int status,
             int attempt, SurfaceControl leash, Rect crop, ShellExecutor executor) {
-        final int width = crop.width();
-        final int height = crop.height();
+        final int width = mResolution.width;
+        final int height = mResolution.height;
         // Even a rejected or late callback owns a buffer that must be closed.
         try (HardwareBuffer buffer = shot == null ? null : shot.getHardwareBuffer()) {
             if (!claimCaptureResult(attempt)) return;
@@ -240,9 +263,18 @@ final class RrPixelDissolve extends AlphaAnimation {
                 } else {
                     mMask = RrAnimationStyle.pixelMask();
                 }
-                mMask.setFloatUniform("size", width, height);
-                mMask.setInputShader("page", new BitmapShader(page, Shader.TileMode.CLAMP,
-                        Shader.TileMode.CLAMP));
+                // Keep the authored shader geometry and constants in source pixels even
+                // when its input and render target are smaller.
+                mMask.setFloatUniform("size", mResolution.sourceWidth, mResolution.sourceHeight);
+                BitmapShader pageShader = new BitmapShader(page, Shader.TileMode.CLAMP,
+                        Shader.TileMode.CLAMP);
+                if (mResolution.isScaled()) {
+                    Matrix sampleMatrix = new Matrix();
+                    sampleMatrix.setScale(mResolution.expandX(), mResolution.expandY());
+                    pageShader.setLocalMatrix(sampleMatrix);
+                    pageShader.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
+                }
+                mMask.setInputShader("page", pageShader);
                 mPaint.setShader(mMask);
             }
             mSurface = new Surface(mOverlay);
@@ -262,6 +294,7 @@ final class RrPixelDissolve extends AlphaAnimation {
         if (mClosed || mOverlay == null || mFailed) return visibility;
         float progress = mEnter ? visibility : 1f - visibility;
         if (progress >= 1f) {
+            mPlaybackCompleted = true;
             transaction.hide(mOverlay);
             return visibility;
         }
@@ -274,7 +307,11 @@ final class RrPixelDissolve extends AlphaAnimation {
             return visibility;
         }
         try {
+            final long frameStart = System.nanoTime();
             drawMask(visibility);
+            final long drawTime = System.nanoTime() - frameStart;
+            mFrameStats.sample(frameStart, drawTime,
+                    Choreographer.getInstance().getFrameIntervalNanos());
             transaction.show(mOverlay);
             if (!mReportedFirstFrame && progress > 0f) {
                 mReportedFirstFrame = true;
@@ -297,16 +334,31 @@ final class RrPixelDissolve extends AlphaAnimation {
                 mFracture.draw(canvas, visibility);
             } else {
                 mMask.setFloatUniform("visibility", visibility);
-                canvas.drawPaint(mPaint);
+                if (mResolution.isScaled()) {
+                    int save = canvas.save();
+                    canvas.scale(1f / mResolution.expandX(), 1f / mResolution.expandY());
+                    canvas.drawRect(0, 0, mResolution.sourceWidth, mResolution.sourceHeight, mPaint);
+                    canvas.restoreToCount(save);
+                } else {
+                    // Identical to the verified full-resolution implementation.
+                    canvas.drawPaint(mPaint);
+                }
             }
         } finally {
             mSurface.unlockCanvasAndPost(canvas);
         }
     }
 
-    private void release() {
+    private void release(boolean completed) {
         if (mClosed) return;
         mClosed = true;
+        if (completed && mPlaybackCompleted && !mFailed && mResolution != null) {
+            final int nextLevel = mResolution.report(mFrameStats);
+            Log.i(TAG, "Render quality: style=" + mStyle + " render="
+                    + mResolution.width + "x" + mResolution.height
+                    + " slow=" + mFrameStats.slow + "/" + mFrameStats.samples
+                    + " level=" + mResolution.level + " nextLevel=" + nextLevel);
+        }
         if (mCaptureGate != null) mCaptureGate.close();
         if (mSurface != null) mSurface.release();
         if (mOverlay != null) mOverlay.release();

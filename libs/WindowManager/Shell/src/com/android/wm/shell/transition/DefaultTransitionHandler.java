@@ -699,8 +699,8 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                             + " mask=" + maskLayer + " wrapped=" + wrapped
                             + " participant=" + i + "/" + count);
                     pixels.prepare(change.getLeash(), effectParent, clipRect, animRelOffset,
-                            maskLayer, startTransaction, finishTransaction,
-                            winAnim.getAnimator(), mAnimExecutor);
+                            maskLayer, change.getEndDisplayId(), startTransaction,
+                            finishTransaction, winAnim.getAnimator(), mAnimExecutor);
                 } else if (a instanceof RrPixelDissolve) {
                     Log.i("RrPixelDissolve", "Using window fade: rotated or non-app change");
                 } else if (a instanceof RrPixelDissolve.Backdrop) {
