@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Qualcomm Emergency Download mode on supported REDMAGIC devices. -->
+    <string name="global_action_restart_edl">EDL mode</string>
+    <string name="global_action_restart_edl_summary">Qualcomm Emergency Download</string>
+    <string name="global_action_restart_edl_title">Restart into EDL mode?</string>
+    <string name="global_action_restart_edl_message">Your phone will restart into Qualcomm Emergency Download (9008) mode. The screen will stay black. Connect to a computer to use the flashing tools. Entering EDL alone does not flash or erase your data.</string>
+    <string name="global_action_restart_edl_confirm">Restart to EDL</string>
+</resources>
