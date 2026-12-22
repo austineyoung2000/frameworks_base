@@ -16,6 +16,24 @@ aidl_library {
 
 filegroup {
     name: "framework-core-sources",
+    srcs: [":rr-framework-core-sources"] + select(soong_config_variable("rr", "pixel_sources"), {
+        "pixel": [],
+        default: [":rr-stock-color-display-manager"],
+    }),
+    visibility: ["//frameworks/base"],
+}
+
+// Metalava filters Java packages using the relative source path. Treat
+// rr-stock as a source root so the fallback stays in android.hardware.display.
+filegroup {
+    name: "rr-stock-color-display-manager",
+    srcs: ["rr-stock/android/hardware/display/ColorDisplayManager.java"],
+    path: "rr-stock",
+    visibility: ["//visibility:private"],
+}
+
+filegroup {
+    name: "rr-framework-core-sources",
     srcs: [
         "**/*.aidl",
         "**/*.java",
@@ -44,14 +62,15 @@ filegroup {
         "android/ranging/**/*.java",
         "android/npumanager/mock/**/*.java",
         "android/content/pm/webapp/mock/**/*.java",
+        "rr-stock/android/hardware/display/ColorDisplayManager.java",
     ] + select(soong_config_variable("rr", "pixel_sources"), {
-        "pixel": ["rr-stock/android/hardware/display/ColorDisplayManager.java"],
+        "pixel": [],
         default: [
             "android/hardware/display/ColorDisplayManager.java",
             "com/android/internal/util/RrPixelDevice.java",
         ],
     }),
-    visibility: ["//frameworks/base"],
+    visibility: ["//visibility:private"],
 }
 
 filegroup {
