@@ -4513,6 +4513,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
         }
 
         mSystemReady = true;
+        RrFirstBootHome.start(this);
 
         // Initialize Application Shared Memory isDeviceUpgrading flag.
         if (isDeviceUpgradingUsesSharedMemory()) {
