@@ -25,7 +25,7 @@ public class RrAnimationStyleTest {
 
     @Test
     public void destructiveWindowEffectsUseOutgoingPage() {
-        for (int style = RrAnimationStyle.DEFAULT; style <= RrAnimationStyle.NEURAL_SURGE; style++) {
+        for (int style = RrAnimationStyle.DEFAULT; style <= RrAnimationStyle.SINGULARITY; style++) {
             assertEquals(style == RrAnimationStyle.FRACTURE
                             || style == RrAnimationStyle.PIXEL_DISSOLVE,
                     RrAnimationStyle.destroysOutgoingWindow(style));
@@ -34,11 +34,19 @@ public class RrAnimationStyleTest {
 
     @Test
     public void durationIsBounded() {
-        assertEquals(1600L, RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, 0));
-        assertEquals(1600L, RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, 25));
+        assertEquals(800L, RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, 0));
+        assertEquals(800L, RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, 25));
         assertEquals(800L, RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, 50));
         assertEquals(400L, RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, 100));
         assertEquals(267L, RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, 999));
+        assertEquals(1500L, RrAnimationStyle.duration(375, 25));
+        assertEquals(752L, RrAnimationStyle.duration(376, 25));
+        assertEquals(800L, RrAnimationStyle.duration(400, 45));
+        assertEquals(1200L, RrAnimationStyle.duration(300, 25));
+        assertEquals(640L, RrAnimationStyle.duration(160, 25));
+        assertEquals(50, RrAnimationStyle.minimumSpeed(RrAnimationStyle.WINDOW_SPEED));
+        assertEquals(25, RrAnimationStyle.minimumSpeed(RrAnimationStyle.TOAST_SPEED));
+        assertEquals(25, RrAnimationStyle.minimumSpeed(RrAnimationStyle.POWER_SPEED));
         assertTrue(RrAnimationStyle.duration(160, 50) <= 333);
         assertTrue(RrAnimationStyle.duration(120, 50) <= 250);
     }
@@ -49,7 +57,7 @@ public class RrAnimationStyleTest {
                 RrAnimationStyle.TOAST_IN,
                 RrAnimationStyle.TOAST_OUT, RrAnimationStyle.POWER_IN, RrAnimationStyle.POWER_OUT};
         for (int style = RrAnimationStyle.PIXEL_DISSOLVE;
-                style <= RrAnimationStyle.NEURAL_SURGE; style++) {
+                style <= RrAnimationStyle.SINGULARITY; style++) {
             for (String key : keys) {
                 assertEquals(style, RrAnimationStyle.validatedStyle(key, style));
             }
@@ -77,7 +85,7 @@ public class RrAnimationStyleTest {
 
     @Test
     public void signatureMasksCompileAndAcceptBothDirections() {
-        for (int style = RrAnimationStyle.PULSE_COLLAPSE; style <= RrAnimationStyle.NEURAL_SURGE;
+        for (int style = RrAnimationStyle.PULSE_COLLAPSE; style <= RrAnimationStyle.SINGULARITY;
                 style++) {
             assertTrue(RrAnimationStyle.isSignatureStyle(style));
             android.graphics.RuntimeShader mask = RrAnimationStyle.signatureMask(style, 0xff0088ff);

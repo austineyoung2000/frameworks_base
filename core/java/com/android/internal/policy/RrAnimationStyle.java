@@ -62,6 +62,10 @@ public final class RrAnimationStyle {
     public static final int RESURRECTION = 19;
     public static final int RR_ECLIPSE = 20;
     public static final int NEURAL_SURGE = 21;
+    public static final int FLATLINE = 22;
+    public static final int QUANTUM_STITCH = 23;
+    public static final int RR_OVERDRIVE = 24;
+    public static final int SINGULARITY = 25;
 
     public static final int MIN_SPEED = 25;
     public static final int MAX_SPEED = 150;
@@ -115,7 +119,7 @@ public final class RrAnimationStyle {
 
     public static int speed(Context context, String key, int userId) {
         int value = read(context, key, DEFAULT_SPEED, userId);
-        return Math.max(MIN_SPEED, Math.min(MAX_SPEED, value));
+        return Math.max(minimumSpeed(key), Math.min(MAX_SPEED, value));
     }
 
     private static int read(Context context, String key, int defaultValue, int userId) {
@@ -128,8 +132,17 @@ public final class RrAnimationStyle {
         }
     }
 
+    /** Keep quarter speed when it fits the 1500 ms budget before system scaling. */
+    static int minimumSpeed(long base) {
+        return base > 1500L * MIN_SPEED / 100 ? 50 : MIN_SPEED;
+    }
+
+    public static int minimumSpeed(String key) {
+        return WINDOW_SPEED.equals(key) ? minimumSpeed(WINDOW_DURATION_MS) : MIN_SPEED;
+    }
+
     public static long duration(long base, int speed) {
-        return Math.round(base * 100f / Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed)));
+        return Math.round(base * 100f / Math.max(minimumSpeed(base), Math.min(MAX_SPEED, speed)));
     }
 
     /** Shared by the Shell window effect and the Remixer preview. Visibility 0..1.
@@ -516,7 +529,7 @@ public final class RrAnimationStyle {
     }
 
     public static boolean isSignatureStyle(int style) {
-        return style >= PULSE_COLLAPSE && style <= NEURAL_SURGE;
+        return style >= PULSE_COLLAPSE && style <= SINGULARITY;
     }
 
     // Both surfaces and views supply the same page, source dimensions and visibility.
@@ -736,6 +749,109 @@ public final class RrAnimationStyle {
             + "    half3 light = (tint*half(glow)+hot*half(shine))*half(on); "
             + SIGNATURE_END;
 
+    private static final String FLATLINE_MASK = SIGNATURE_START
+            + "    float h = 3.*k+(.5*size.y-3.*k)*smoothstep(.42,1.,t); "
+            + "    float width = .5*size.x*smoothstep(0.,.19,t); "
+            + "    float m = xy.x/size.x-1.13+1.25*smoothstep(.055,.49,t); "
+            + "    float amp = 103.*k*smoothstep(.03,.18,t)*(1.-smoothstep(.36,.55,t)); "
+            + "    float pulse = -.17*bell((m+.107)/.026)+.18*bell((m+.044)/.013) "
+            + "            -bell(m/.024)+.64*bell((m-.049)/.019)-.16*bell((m-.137)/.044); "
+            + "    float y = p.y-amp*pulse; "
+            + "    float edge = (abs(y)-h)/k; "
+            + "    float2 uv = float2(xy.x,size.y*(.5+.5*y/h)); "
+            + "    half4 layer = page.eval(uv)*half(smoothstep(.39,.58,t)*(1.-smoothstep(-1.,0.,edge))); "
+            + "    float line = abs(edge+3.); "
+            + "    float gain = on*(1.-smoothstep(-2.,3.,(abs(p.x)-width)/k))*(1.-smoothstep(.54,.91,t)); "
+            + "    float halo = gain*(1.32*exp(-line/13.)+.39*exp(-line/43.)+.45*bell(m/.11)*bell(y/(65.*k))); "
+            + "    half3 light = tint*half(halo+bell((t-.455)/.055)*bell(y/(24.*k))) "
+            + "            +hot*half(gain*bell(line/2.6)); "
+            + SIGNATURE_END;
+
+    private static final String QUANTUM_STITCH_MASK = SIGNATURE_START
+            + "    float pitch = max(3.,11.*k); "
+            + "    float row = floor(xy.y/pitch); "
+            + "    float dir = fract(row*.5)<.25 ? 1. : -1.; "
+            + "    float arrival = .09+.24*grain(row+3.)+.46*abs(p.y/size.y); "
+            + "    float prog = smoothstep(arrival-.08,arrival+.45,t); "
+            + "    float d = (p.x*dir-(prog-.5)*1.5*size.x)/k; "
+            + "    float u = xy.x/size.x; "
+            + "    float slack = sin(u*3.141593)*sin(u*6.+t*8.+row)*3.*bell(d/96.); "
+            + "    float fiber = (fract(xy.y/pitch)-.5)*11.+slack; "
+            + "    float h = 5.5*smoothstep(-8.,85.,-d); "
+            + "    float fill = 1.-smoothstep(h-.5,h+.5,abs(fiber)); "
+            + "    float cover = (1.-smoothstep(-1.,1.,d))*mix(fill,1.,smoothstep(.87,1.,t)); "
+            + "    half4 layer = page.eval(xy+float2(dir*min(d,0.)*.157*k*bell(d/60.),0.))*half(cover); "
+            + "    float tail = exp(-abs(d)/84.)*(1.-smoothstep(0.,5.,d)); "
+            + "    float glow = tail*(.38*bell(fiber/5.)+1.5*bell(fiber/1.25)); "
+            + "    float knot = bell(d/6.)*bell(fiber/2.8); "
+            + "    float dust = sparks((xy/k+float2(210.*t,0.))/6.)*bell((d+16.)/54.); "
+            + "    half3 light = tint*half(on*(glow+.42*bell(d/29.)+.65*dust)) "
+            + "            +hot*half(on*(knot+tail*bell(fiber/.68))); "
+            + SIGNATURE_END;
+
+    private static final String RR_OVERDRIVE_MASK = SIGNATURE_START
+            + "    float v = smoothstep(0.,1.,t); "
+            + "    float zoom = .09+.91*(1.-pow(max(0.,1.-v),1.65))+.075*bell((t-.72)/.12); "
+            + "    float wave = sin(t*3.141593); "
+            + "    float kick = wave*wave; "
+            + "    half4 layer = half4(0.); "
+            + "    float rim = 0.; "
+            + "    for (int i=5;i>=0;--i) { "
+            + "        float j = float(i); "
+            + "        float2 loc = p/(zoom*(1.+j*kick*.134)); "
+            + "        float2 edge = (abs(loc)-.5*size)/k; "
+            + "        float d = max(edge.x,edge.y); "
+            + "        float2 uv = loc+.5*size; "
+            + "        half4 col = page.eval(uv); "
+            + "        float strength = 1.; "
+            + "        if (i==0) { "
+            + "            float2 off = .016*kick*loc; "
+            + "            col.r = min(col.a,page.eval(uv+off).r); "
+            + "            col.b = min(col.a,page.eval(uv-off).b); "
+            + "        } else { "
+            + "            strength = .21/(1.+j*.12); "
+            + "            col.rgb = min(half3(col.a),col.rgb*tint*2.4); "
+            + "        } "
+            + "        float mask = (1.-smoothstep(-1.,0.,d))*smoothstep(0.,.27,t); "
+            + "        layer = mix(layer,col,half(mask*strength)); "
+            + "        rim += .54*bell(d/4.)/(j+1.); "
+            + "    } "
+            + "    float a = sign(p.y)*acos(clamp(p.x/max(length(p),.001),-1.,1.)); "
+            + "    float r = length(p)/k; "
+            + "    float2 q = abs(p/size); "
+            + "    float streak = pow(grain(floor(a*207.)),9.)*bell((r-300.-135.*sin(a*13.+t*8.))/117.); "
+            + "    float flash = .6*bell((t-.67)/.05)*bell((r-265.)/115.); "
+            + "    half3 light = tint*half(kick*rim+flash) "
+            + "            +(tint+.25)*half(kick*streak*smoothstep(.24,.58,max(q.x,q.y))); "
+            + SIGNATURE_END;
+
+    private static final String SINGULARITY_MASK = SIGNATURE_START
+            + "    float mass = smoothstep(0.,.42,t)*(1.-smoothstep(.57,.99,t)); "
+            + "    float iris = .55*length(size)*smoothstep(.42,1.,t)/k; "
+            + "    float radius = 107.*mass+iris; "
+            + "    float r = length(p)/k; "
+            + "    float d = r-radius; "
+            + "    float angle = mass*(1.5+4.*t)*exp(-abs(d)/99.); "
+            + "    float2 spin = cos(angle)*p+sin(angle)*float2(-p.y,p.x); "
+            + "    float rot = -.33+.28*sin(t*4.); "
+            + "    float2 z = (cos(rot)*p+sin(rot)*float2(-p.y,p.x))/k; "
+            + "    z.y += .00057*z.x*z.x*mass; "
+            + "    float path = length(z*float2(1.,4.))-1.54*radius; "
+            + "    float phi = sign(z.y)*acos(clamp(z.x/max(length(z*float2(1.,4.)),.001),-1.,1.)); "
+            + "    float lanes = .56+.29*sin(path*1.23+3.*phi+22.*t)+.15*cos(path*.65+6.*phi-15.*t); "
+            + "    float visible = max(smoothstep(-1.,3.,d),smoothstep(-5.,6.,z.y)); "
+            + "    float disk = exp(-abs(path)/38.)*lanes*mass*visible*(.87+.47*cos(phi-13.*t)); "
+            + "    float lens = mass*(exp(-abs(d)/25.)+.64*bell(d/5.)); "
+            + "    float dust = mass*sparks((spin/k+448.)/19.)*smoothstep(3.,45.,d); "
+            + "    float reveal = (1.-smoothstep(-3.,2.,r-iris))*smoothstep(.42,.54,t); "
+            + "    half4 layer = half4(0.,0.,0.,max(.72*mass,1.-smoothstep(-1.,1.,d))); "
+            + "    layer = mix(layer,page.eval(.5*size+spin*(1.+.54*mass)),half(reveal)); "
+            + "    float glow = lens+2.55*disk+dust; "
+            + "    float shine = .55*bell(d/2.)*mass+disk*bell(path/10.)+mass*bell(path/3.)*visible; "
+            + "    half3 light = (tint*half(glow)+hot*half(shine))*half(1.-reveal) "
+            + "            +tint*half(on*bell((r-iris)/10.)*smoothstep(.39,.51,t)); "
+            + SIGNATURE_END;
+
     public static RuntimeShader signatureMask(int style, int accent) {
         final String source;
         switch (style) {
@@ -746,6 +862,10 @@ public final class RrAnimationStyle {
             case RESURRECTION: source = RESURRECTION_MASK; break;
             case RR_ECLIPSE: source = RR_ECLIPSE_MASK; break;
             case NEURAL_SURGE: source = NEURAL_SURGE_MASK; break;
+            case FLATLINE: source = FLATLINE_MASK; break;
+            case QUANTUM_STITCH: source = QUANTUM_STITCH_MASK; break;
+            case RR_OVERDRIVE: source = RR_OVERDRIVE_MASK; break;
+            case SINGULARITY: source = SINGULARITY_MASK; break;
             default: throw new IllegalArgumentException("Unknown signature style " + style);
         }
         RuntimeShader mask = new RuntimeShader(source);
@@ -894,7 +1014,7 @@ public final class RrAnimationStyle {
     }
 
     public static boolean isSurfaceStyle(int style) {
-        return style >= PIXEL_DISSOLVE && style <= NEURAL_SURGE;
+        return style >= PIXEL_DISSOLVE && style <= SINGULARITY;
     }
 
     // Use the live view as the shader input. Toast roots have no parent overlay and
