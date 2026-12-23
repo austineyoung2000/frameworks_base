@@ -1051,7 +1051,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
             @NonNull TransitionInfo info, @NonNull TransitionInfo.Change change,
             int wallpaperTransit, boolean isDreamTransition, @Nullable RrHomeTransition rrHome) {
         Animation a;
-        Animation rrAnimation;
+        Animation rrAnimation = null;
 
         final int flags = info.getFlags();
         final int changeMode = change.getMode();
@@ -1087,8 +1087,9 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                     RrAnimationStyle.windowKey(rrHome.opening), UserHandle.USER_CURRENT);
             final int speed = RrAnimationStyle.speed(mContext, RrAnimationStyle.WINDOW_SPEED,
                     UserHandle.USER_CURRENT);
-            a = change == rrHome.home ? createRrBackdropAnimation(style, speed)
+            rrAnimation = change == rrHome.home ? createRrBackdropAnimation(style, speed)
                     : createRrForegroundAnimation(style, rrHome.opening, speed);
+            a = rrAnimation;
         } else if ((rrAnimation = loadRrWindowAnimation(type, info, change, isDreamTransition)) != null) {
             a = rrAnimation;
         } else if (overrideType == ANIM_CUSTOM
@@ -1127,7 +1128,10 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                 a.initialize(animationRange.width(), animationRange.height(),
                         endBounds.width(), endBounds.height());
             }
-            a.restrictDuration(MAX_ANIMATION_DURATION);
+            // Quarter-speed RR windows need 1600 ms before the system scale is applied.
+            a.restrictDuration(rrAnimation == null ? MAX_ANIMATION_DURATION
+                    : Math.max(MAX_ANIMATION_DURATION, RrAnimationStyle.duration(
+                            RrAnimationStyle.WINDOW_DURATION_MS, RrAnimationStyle.MIN_SPEED)));
             a.scaleCurrentDuration(mTransitionAnimationScaleSetting);
         }
         return a;
@@ -1307,7 +1311,8 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
             int accent = (style == RrAnimationStyle.GRAVITY_WELL
                     || style == RrAnimationStyle.PRISM_SHIFT
                     || style == RrAnimationStyle.DOMINO || style == RrAnimationStyle.INK_BLEED
-                    || style == RrAnimationStyle.TIME_ECHO)
+                    || style == RrAnimationStyle.TIME_ECHO
+                    || style == RrAnimationStyle.PULSE_COLLAPSE)
                     ? RrAnimationStyle.gravityAccent(mContext) : 0;
             return new RrPixelDissolve(entering, speed, style, accent);
         }

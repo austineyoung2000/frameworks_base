@@ -25,7 +25,7 @@ public class RrAnimationStyleTest {
 
     @Test
     public void destructiveWindowEffectsUseOutgoingPage() {
-        for (int style = RrAnimationStyle.DEFAULT; style <= RrAnimationStyle.TIME_ECHO; style++) {
+        for (int style = RrAnimationStyle.DEFAULT; style <= RrAnimationStyle.PULSE_COLLAPSE; style++) {
             assertEquals(style == RrAnimationStyle.FRACTURE
                             || style == RrAnimationStyle.PIXEL_DISSOLVE,
                     RrAnimationStyle.destroysOutgoingWindow(style));
@@ -34,7 +34,9 @@ public class RrAnimationStyleTest {
 
     @Test
     public void durationIsBounded() {
-        assertEquals(800L, RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, 0));
+        assertEquals(1600L, RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, 0));
+        assertEquals(1600L, RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, 25));
+        assertEquals(800L, RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, 50));
         assertEquals(400L, RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, 100));
         assertEquals(267L, RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, 999));
         assertTrue(RrAnimationStyle.duration(160, 50) <= 333);
@@ -47,7 +49,7 @@ public class RrAnimationStyleTest {
                 RrAnimationStyle.TOAST_IN,
                 RrAnimationStyle.TOAST_OUT, RrAnimationStyle.POWER_IN, RrAnimationStyle.POWER_OUT};
         for (int style = RrAnimationStyle.PIXEL_DISSOLVE;
-                style <= RrAnimationStyle.TIME_ECHO; style++) {
+                style <= RrAnimationStyle.PULSE_COLLAPSE; style++) {
             for (String key : keys) {
                 assertEquals(style, RrAnimationStyle.validatedStyle(key, style));
             }
@@ -58,6 +60,16 @@ public class RrAnimationStyleTest {
                 RrAnimationStyle.validatedStyle(RrAnimationStyle.TOAST_IN, RrAnimationStyle.FLIP));
         assertEquals(RrAnimationStyle.DEFAULT,
                 RrAnimationStyle.validatedStyle(RrAnimationStyle.POWER_OUT, Integer.MAX_VALUE));
+    }
+
+    @Test
+    public void pulseCollapseCompilesAndAcceptsBothEndpoints() {
+        android.graphics.RuntimeShader mask = RrAnimationStyle.pulseCollapseMask(0xffff4458);
+        mask.setFloatUniform("size", 1080f, 2400f);
+        mask.setFloatUniform("visibility", 0f);
+        android.graphics.RenderEffect.createRuntimeShaderEffect(mask, "page");
+        mask.setFloatUniform("visibility", 1f);
+        android.graphics.RenderEffect.createRuntimeShaderEffect(mask, "page");
     }
 
     @Test

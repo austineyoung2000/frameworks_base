@@ -55,8 +55,9 @@ public final class RrAnimationStyle {
     public static final int DOMINO = 12;
     public static final int INK_BLEED = 13;
     public static final int TIME_ECHO = 14;
+    public static final int PULSE_COLLAPSE = 15;
 
-    public static final int MIN_SPEED = 50;
+    public static final int MIN_SPEED = 25;
     public static final int MAX_SPEED = 150;
     public static final int DEFAULT_SPEED = 100;
     public static final long WINDOW_DURATION_MS = 400;
@@ -477,6 +478,70 @@ public final class RrAnimationStyle {
         return mask;
     }
 
+    /** Sweep one heartbeat, then separate its edges. Exit retraces the same frames. */
+    public static RuntimeShader pulseCollapseMask(int accent) {
+        RuntimeShader mask = new RuntimeShader(
+                "uniform shader page; "
+                + "uniform float2 size; "
+                + "uniform float visibility; "
+                + "layout(color) uniform half4 accent; "
+                + "float peak(float x, float center, float width) { "
+                + "    return max(0., 1.-abs(x-center)/width); "
+                + "} "
+                + "float beat(float x) { "
+                + "    return -.11*peak(x,.22,.04)+.16*peak(x,.39,.04) "
+                + "            -peak(x,.465,.045)+.60*peak(x,.535,.035) "
+                + "            -.12*peak(x,.605,.035)-.14*peak(x,.71,.07); "
+                + "} "
+                + "half4 main(float2 xy) { "
+                + "    if (visibility <= 0.) return half4(0.); "
+                + "    if (visibility >= 1.) return page.eval(xy); "
+                + "    float t = visibility; "
+                + "    float unit = min(size.x,size.y); "
+                + "    float spread = smoothstep(.32,1.,t); "
+                + "    float2 p = xy-.5*size; "
+                + "    float edge = abs(p.y)-.5*size.y*spread; "
+                + "    float inset = .045*unit*(1.-spread); "
+                + "    float side = abs(p.x)-.5*size.x+inset; "
+                + "    float radius = min(inset,.5*size.y*spread); "
+                + "    float2 q = float2(side,edge)+radius; "
+                + "    float d = min(max(q.x,q.y),0.)+length(max(q,0.))-radius; "
+                + "    float cover = (1.-smoothstep(-1.,1.,d))*smoothstep(.32,.38,t); "
+                + "    half4 src = page.eval(xy); "
+                + "    half4 layer = src*half(cover); "
+                + "    if (t >= .88) return layer; "
+                + "    float span = size.x-2.*inset; "
+                + "    float x = (xy.x-inset)/span; "
+                + "    float head = smoothstep(0.,.48,t); "
+                + "    float amp = .245*unit*(1.-smoothstep(.44,.82,t)); "
+                + "    float y = amp*beat(x); "
+                + "    float stroke = max(1.,unit*.004); "
+                + "    float slope = amp*(beat(x+.001)-beat(x-.001))/(.002*span); "
+                + "    float dist = abs(abs(p.y-y)-.5*size.y*spread); "
+                + "    float u = dist/(stroke*sqrt(1.+slope*slope)); "
+                + "    float sweep = smoothstep(-.008,.008,x)*(1.-smoothstep(head,head+.008,x)); "
+                + "    if (t < .48) layer *= half(1.-smoothstep(head,head+.008,x)); "
+                + "    float fade = smoothstep(0.,.06,t)*(1.-smoothstep(.60,.88,t)); "
+                + "    float rim = (1.-smoothstep(.45,1.4,u))*sweep; "
+                + "    float halo = exp(-.38*max(u,dist/(2.*stroke)))*sweep; "
+                + "    float spark = 0.; "
+                + "    if (sweep > 0. && abs(edge) < .24*unit) { "
+                + "        float2 grid = float2(p.x,edge)*22./unit; "
+                + "        float3 seed = fract(floor(grid).xyx*.1031); "
+                + "        seed += dot(seed,seed.yzx+33.33); "
+                + "        float id = fract((seed.x+seed.y)*seed.z); "
+                + "        float r = length(fract(grid)-.5); "
+                + "        spark = smoothstep(.78,1.,id)*(1.-smoothstep(.025,.13,r))*sweep; "
+                + "    } "
+                + "    half3 color = mix(half3(1.,.06,.15),accent.rgb,half(.28)); "
+                + "    half3 light = (color*half(halo+.7*rim+spark)+half3(.78*rim+.4*spark))*half(fade); "
+                + "    half3 rgb = min(half3(1.),layer.rgb+light); "
+                + "    return half4(rgb,max(layer.a,max(rgb.r,max(rgb.g,rgb.b)))); "
+                + "} ");
+        mask.setColorUniform("accent", accent);
+        return mask;
+    }
+
     /** Surface-safe affine effects (no perspective matrix on SurfaceControl). */
     public static Animation windowAnimation(int style, boolean enter, int speed) {
         AnimationSet set = new AnimationSet(false);
@@ -554,7 +619,7 @@ public final class RrAnimationStyle {
     }
 
     public static boolean isSurfaceStyle(int style) {
-        return style >= PIXEL_DISSOLVE && style <= TIME_ECHO;
+        return style >= PIXEL_DISSOLVE && style <= PULSE_COLLAPSE;
     }
 
     // Use the live view as the shader input. Toast roots have no parent overlay and
@@ -609,6 +674,7 @@ public final class RrAnimationStyle {
             case DOMINO: return dominoMask(accent);
             case INK_BLEED: return inkBleedMask(accent);
             case TIME_ECHO: return timeEchoMask(accent);
+            case PULSE_COLLAPSE: return pulseCollapseMask(accent);
             default: throw new IllegalArgumentException("Unknown view animation " + style);
         }
     }
