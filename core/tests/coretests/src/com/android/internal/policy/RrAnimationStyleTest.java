@@ -25,7 +25,7 @@ public class RrAnimationStyleTest {
 
     @Test
     public void destructiveWindowEffectsUseOutgoingPage() {
-        for (int style = RrAnimationStyle.DEFAULT; style <= RrAnimationStyle.PULSE_COLLAPSE; style++) {
+        for (int style = RrAnimationStyle.DEFAULT; style <= RrAnimationStyle.PHOENIX; style++) {
             assertEquals(style == RrAnimationStyle.FRACTURE
                             || style == RrAnimationStyle.PIXEL_DISSOLVE,
                     RrAnimationStyle.destroysOutgoingWindow(style));
@@ -49,7 +49,7 @@ public class RrAnimationStyleTest {
                 RrAnimationStyle.TOAST_IN,
                 RrAnimationStyle.TOAST_OUT, RrAnimationStyle.POWER_IN, RrAnimationStyle.POWER_OUT};
         for (int style = RrAnimationStyle.PIXEL_DISSOLVE;
-                style <= RrAnimationStyle.PULSE_COLLAPSE; style++) {
+                style <= RrAnimationStyle.PHOENIX; style++) {
             for (String key : keys) {
                 assertEquals(style, RrAnimationStyle.validatedStyle(key, style));
             }
@@ -63,13 +63,30 @@ public class RrAnimationStyleTest {
     }
 
     @Test
-    public void pulseCollapseCompilesAndAcceptsBothEndpoints() {
-        android.graphics.RuntimeShader mask = RrAnimationStyle.pulseCollapseMask(0xffff4458);
-        mask.setFloatUniform("size", 1080f, 2400f);
-        mask.setFloatUniform("visibility", 0f);
-        android.graphics.RenderEffect.createRuntimeShaderEffect(mask, "page");
-        mask.setFloatUniform("visibility", 1f);
-        android.graphics.RenderEffect.createRuntimeShaderEffect(mask, "page");
+    public void signatureColorTracksNewPresetsAndFallsBackToPalette() {
+        String preset = "{\"android.theme.customization.color_source\":\"preset\","
+                + "\"android.theme.customization.system_palette\":\"";
+        int fallback = 0xff424242;
+        assertEquals(0xff0000ff, RrAnimationStyle.signatureColor(preset + "0000FF\"}", fallback));
+        assertEquals(0xffff0000, RrAnimationStyle.signatureColor(preset + "#FF0000\"}", fallback));
+        assertEquals(0xffffff00, RrAnimationStyle.signatureColor(preset + "FFFF00\"}", fallback));
+        assertEquals(fallback, RrAnimationStyle.signatureColor(preset + "bad\"}", fallback));
+        assertEquals(fallback, RrAnimationStyle.signatureColor(null, fallback));
+        assertEquals(fallback, RrAnimationStyle.signatureColor("{}", fallback));
+    }
+
+    @Test
+    public void signatureMasksCompileAndAcceptBothDirections() {
+        for (int style = RrAnimationStyle.PULSE_COLLAPSE; style <= RrAnimationStyle.PHOENIX;
+                style++) {
+            assertTrue(RrAnimationStyle.isSignatureStyle(style));
+            android.graphics.RuntimeShader mask = RrAnimationStyle.signatureMask(style, 0xff0088ff);
+            mask.setFloatUniform("size", 1080f, 2400f);
+            for (float visibility : new float[] {0f, .5f, 1f, .5f, 0f}) {
+                mask.setFloatUniform("visibility", visibility);
+                android.graphics.RenderEffect.createRuntimeShaderEffect(mask, "page");
+            }
+        }
     }
 
     @Test

@@ -56,6 +56,9 @@ public final class RrAnimationStyle {
     public static final int INK_BLEED = 13;
     public static final int TIME_ECHO = 14;
     public static final int PULSE_COLLAPSE = 15;
+    public static final int RESURRECTION_RIFT = 16;
+    public static final int HEARTBEAT_SHOCKWAVE = 17;
+    public static final int PHOENIX = 18;
 
     public static final int MIN_SPEED = 25;
     public static final int MAX_SPEED = 150;
@@ -478,6 +481,164 @@ public final class RrAnimationStyle {
         return mask;
     }
 
+    /** Match Remixer AccentController.current() for the active user, once per animation. */
+    public static int signatureAccent(Context context) {
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            String theme = Settings.Secure.getStringForUser(context.getContentResolver(),
+                    Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES,
+                    android.os.UserHandle.USER_CURRENT);
+            return signatureColor(theme, gravityAccent(context));
+        } catch (SecurityException e) {
+            return gravityAccent(context);
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    static int signatureColor(String theme, int fallback) {
+        if (theme == null) return fallback;
+        try {
+            org.json.JSONObject values = new org.json.JSONObject(theme);
+            if (!"preset".equals(values.optString("android.theme.customization.color_source"))) {
+                return fallback;
+            }
+            String hex = values.optString("android.theme.customization.system_palette", "");
+            if (hex.isEmpty()) return fallback;
+            return android.graphics.Color.parseColor(hex.startsWith("#") ? hex : "#" + hex)
+                    | 0xff000000;
+        } catch (org.json.JSONException | IllegalArgumentException e) {
+            return fallback;
+        }
+    }
+
+    public static boolean isSignatureStyle(int style) {
+        return style >= PULSE_COLLAPSE && style <= PHOENIX;
+    }
+
+    // Both surfaces and views supply the same page, source dimensions and visibility.
+    private static final String SIGNATURE_START =
+            "uniform shader page; "
+            + "uniform float2 size; "
+            + "uniform float visibility; "
+            + "layout(color) uniform half4 accent; "
+            + "float bell(float v) { return exp(-v*v); } "
+            + "float grain(float x) { "
+            + "    float3 b = fract(float3(x)*.1031); "
+            + "    b += dot(b,b.yzx+33.33); "
+            + "    return fract((b.x+b.y)*b.z); "
+            + "} "
+            + "float jag(float x) { return mix(grain(floor(x)),grain(floor(x)+1.),fract(x)); } "
+            + "float sparks(float2 p) { "
+            + "    float2 id = floor(p); "
+            + "    float r = grain(id.x+71.*id.y); "
+            + "    float2 u = fract(p)-.14-.72*float2(r,grain(id.y+37.*id.x)); "
+            + "    return smoothstep(.7,.96,r)*bell(length(u*float2(1.,.56))/.052); "
+            + "} "
+            + "float peak(float x,float c,float w) { return max(0.,1.-abs(x-c)/w); } "
+            + "float beat(float x) { "
+            + "    return -.11*peak(x,.22,.04)+.16*peak(x,.39,.04)-peak(x,.465,.05) "
+            + "            +.6*peak(x,.54,.035)-.13*peak(x,.69,.08); "
+            + "} "
+            + "half4 main(float2 xy) { "
+            + "    if (visibility <= 0.) return half4(0.); "
+            + "    if (visibility >= 1.) return page.eval(xy); "
+            + "    float t = visibility; "
+            + "    float2 p = xy-.5*size; "
+            + "    float unit = min(size.x,size.y); "
+            + "    float k = unit/448.; "
+            + "    float on = smoothstep(0.,.1,t)*(1.-smoothstep(.85,1.,t)); "
+            + "    half3 tint = accent.rgb; "
+            + "    half3 hot = mix(tint,half3(1.),half(.68)); ";
+    private static final String SIGNATURE_END =
+            "    half3 rgb = min(half3(1.),layer.rgb+light); "
+            + "    return half4(rgb,max(layer.a,max(rgb.r,max(rgb.g,rgb.b)))); "
+            + "} ";
+
+    private static final String RESURRECTION_RIFT_MASK = SIGNATURE_START
+            + "    float y = p.y/k; "
+            + "    float openT = smoothstep(.14,1.,t); "
+            + "    float tear = 55.*(jag(y/112.)-.5)+23.*(jag(y/32.)-.5) "
+            + "            +8.*(jag(y/8.)-.5)+2.5*(jag(y/2.)-.5); "
+            + "    float x = abs(p.x-(k*tear+.075*p.y)*(1.-openT)); "
+            + "    float edge = (x-size.x*.83*openT*(1.-.30*pow(abs(p.y*2./size.y),1.8)))/k; "
+            + "    float sweep = smoothstep(-6.,22.,(.59*size.y*smoothstep(0.,.34,t)-abs(p.y))/k); "
+            + "    float d = abs(edge); "
+            + "    if (edge > 154. || sweep <= 0.) return half4(0.); "
+            + "    float cover = (1.-smoothstep(-1.,1.,edge))*sweep*smoothstep(.14,.20,t); "
+            + "    float2 uv = p/(.91+.09*openT)+.5*size; "
+            + "    half4 layer = page.eval(clamp(uv,float2(.5),size-.5))*half(cover); "
+            + "    layer.rgb *= half(1.-.7*on*exp(-d/24.)); "
+            + "    float spark = exp(-d/88.)*sparks(float2(x/k-t*255.,y+100.*t)/16.); "
+            + "    half3 light = (tint*half(.8*exp(-d/28.)+.95*exp(-d/7.)) "
+            + "            +hot*half(bell(d/2.8)+spark))*half(on*sweep); "
+            + SIGNATURE_END;
+
+    private static final String HEARTBEAT_SHOCKWAVE_MASK = SIGNATURE_START
+            + "    float r = length(p); "
+            + "    float s = (r-.55*length(size)*smoothstep(.19,1.,t))/k; "
+            + "    float ripple = on*sin(s*.077)*bell(s/67.)*smoothstep(.16,.36,t); "
+            + "    float2 uv = xy+p/max(r,.01)*k*(ripple*24.+12.*bell(s/17.)*on); "
+            + "    float cover = (1.-smoothstep(-4.,3.,s))*smoothstep(.19,.26,t); "
+            + "    half4 layer = page.eval(clamp(uv,float2(.5),size-.5))*half(cover); "
+            + "    float ring = smoothstep(.20,.34,t)*on; "
+            + "    float glow = .64*bell(s/34.)+bell((s+19.)/4.)+.45*bell((s-24.)/2.); "
+            + "    float x = xy.x/size.x; "
+            + "    float amp = 113.*(1.-smoothstep(.29,.59,t)); "
+            + "    float dy = abs(p.y/k-amp*beat(x)); "
+            + "    float slope = amp*(beat(x+.001)-beat(x-.001))*k/(.002*size.x); "
+            + "    float d = dy/sqrt(1.+slope*slope); "
+            + "    float head = smoothstep(0.,.32,t); "
+            + "    float trace = smoothstep(.03,.1,x)*(1.-smoothstep(.9,.97,x)) "
+            + "            *(1.-smoothstep(head,head+.014,x))*(1.-smoothstep(.29,.55,t)); "
+            + "    float flash = bell((t-.245)/.065)*bell(r/(84.*k)); "
+            + "    half3 light = tint*half(glow*ring+trace*1.3*exp(-max(d,dy*.34)/13.)+flash) "
+            + "            +hot*half(ring*bell(s/2.8)+trace*bell(d/2.25)); "
+            + SIGNATURE_END;
+
+    private static final String PHOENIX_MASK = SIGNATURE_START
+            + "    float x = abs(p.x)*2./size.x; "
+            + "    float u = smoothstep(0.,1.,t); "
+            + "    float y = (p.y+(u-.5)*size.y)/k-282.+534.*u; "
+            + "    float z = y+150.*pow(x,1.65)+23.*sin(x*5.+t*5.)-44.; "
+            + "    float edge = z+(jag(p.x/(18.*k)+t*3.)-.5)*36.+(jag(p.x/(53.*k)-t*2.)-.5)*48.; "
+            + "    float2 uv = xy-float2(0.,.15*size.y*(1.-u)); "
+            + "    half4 layer = page.eval(clamp(uv,float2(.5),size-.5))*half(smoothstep(-6.,10.,edge)); "
+            + "    if (y > 260.) return layer; "
+            + "    if (y < -520.) return half4(0.); "
+            + "    half3 light = tint*half(1.12*bell(edge/58.)+1.3*bell(edge/15.))+hot*half(bell(edge/3.)); "
+            + "    for (int i=0; i<8; ++i) { "
+            + "        float j = float(i)/7.; "
+            + "        float f = (x-.02-j*.05)/(.95-.81*j); "
+            + "        if (f > 0. && f < 1.) { "
+            + "            float arc = sin(3.14159*f); "
+            + "            float spine = y-33.+j*12.+(340.-184.*j)*f*f-44.*arc; "
+            + "            float width = 1.+(25.-11.*j)*pow(max(0.,arc),.76); "
+            + "            float plume = smoothstep(0.,.18,f)*(1.-smoothstep(.94,1.,f)); "
+            + "            float rib = .71+.29*cos(abs(spine)*.65-f*105.); "
+            + "            float blade = 1.-smoothstep(.76,1.1,abs(spine)/width); "
+            + "            half3 feather = tint*half(rib*blade*(.49+.51*f)+.35*bell(spine/width)); "
+            + "            light += (feather+hot*half(bell(spine/2.3)))*half(plume); "
+            + "        } "
+            + "    } "
+            + "    float dust = sparks((p/k+float2(19.*sin(y*.012+t*5.),1770.*u))/16.) "
+            + "            +sparks((p/k+float2(0.,1330.*u))/29.); "
+            + "    light = (light+hot*half(dust*bell((z+35.)/243.)))*half(on); "
+            + SIGNATURE_END;
+
+    public static RuntimeShader signatureMask(int style, int accent) {
+        final String source;
+        switch (style) {
+            case RESURRECTION_RIFT: source = RESURRECTION_RIFT_MASK; break;
+            case HEARTBEAT_SHOCKWAVE: source = HEARTBEAT_SHOCKWAVE_MASK; break;
+            case PHOENIX: source = PHOENIX_MASK; break;
+            default: throw new IllegalArgumentException("Unknown signature style " + style);
+        }
+        RuntimeShader mask = new RuntimeShader(source);
+        mask.setColorUniform("accent", accent);
+        return mask;
+    }
+
     /** Sweep one heartbeat, then separate its edges. Exit retraces the same frames. */
     public static RuntimeShader pulseCollapseMask(int accent) {
         RuntimeShader mask = new RuntimeShader(
@@ -533,7 +694,7 @@ public final class RrAnimationStyle {
                 + "        float r = length(fract(grid)-.5); "
                 + "        spark = smoothstep(.78,1.,id)*(1.-smoothstep(.025,.13,r))*sweep; "
                 + "    } "
-                + "    half3 color = mix(half3(1.,.06,.15),accent.rgb,half(.28)); "
+                + "    half3 color = accent.rgb; "
                 + "    half3 light = (color*half(halo+.7*rim+spark)+half3(.78*rim+.4*spark))*half(fade); "
                 + "    half3 rgb = min(half3(1.),layer.rgb+light); "
                 + "    return half4(rgb,max(layer.a,max(rgb.r,max(rgb.g,rgb.b)))); "
@@ -619,7 +780,7 @@ public final class RrAnimationStyle {
     }
 
     public static boolean isSurfaceStyle(int style) {
-        return style >= PIXEL_DISSOLVE && style <= PULSE_COLLAPSE;
+        return style >= PIXEL_DISSOLVE && style <= PHOENIX;
     }
 
     // Use the live view as the shader input. Toast roots have no parent overlay and
@@ -667,6 +828,9 @@ public final class RrAnimationStyle {
             case FRACTURE: return viewFractureMask();
             case LIQUID_PEEL: return liquidPeelMask();
         }
+        if (isSignatureStyle(style)) {
+            return signatureMask(style, signatureAccent(view.getContext()));
+        }
         int accent = gravityAccent(view.getContext());
         switch (style) {
             case GRAVITY_WELL: return gravityWellMask(accent);
@@ -674,7 +838,6 @@ public final class RrAnimationStyle {
             case DOMINO: return dominoMask(accent);
             case INK_BLEED: return inkBleedMask(accent);
             case TIME_ECHO: return timeEchoMask(accent);
-            case PULSE_COLLAPSE: return pulseCollapseMask(accent);
             default: throw new IllegalArgumentException("Unknown view animation " + style);
         }
     }

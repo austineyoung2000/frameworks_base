@@ -1308,11 +1308,14 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
 
     private Animation createRrForegroundAnimation(int style, boolean entering, int speed) {
         if (RrAnimationStyle.isSurfaceStyle(style)) {
+            if (RrAnimationStyle.isSignatureStyle(style)) {
+                return new RrPixelDissolve(entering, speed, style,
+                        RrAnimationStyle.signatureAccent(mContext));
+            }
             int accent = (style == RrAnimationStyle.GRAVITY_WELL
                     || style == RrAnimationStyle.PRISM_SHIFT
                     || style == RrAnimationStyle.DOMINO || style == RrAnimationStyle.INK_BLEED
-                    || style == RrAnimationStyle.TIME_ECHO
-                    || style == RrAnimationStyle.PULSE_COLLAPSE)
+                    || style == RrAnimationStyle.TIME_ECHO)
                     ? RrAnimationStyle.gravityAccent(mContext) : 0;
             return new RrPixelDissolve(entering, speed, style, accent);
         }
