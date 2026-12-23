@@ -25,7 +25,7 @@ public class RrAnimationStyleTest {
 
     @Test
     public void destructiveWindowEffectsUseOutgoingPage() {
-        for (int style = RrAnimationStyle.DEFAULT; style <= RrAnimationStyle.PHOENIX; style++) {
+        for (int style = RrAnimationStyle.DEFAULT; style <= RrAnimationStyle.NEURAL_SURGE; style++) {
             assertEquals(style == RrAnimationStyle.FRACTURE
                             || style == RrAnimationStyle.PIXEL_DISSOLVE,
                     RrAnimationStyle.destroysOutgoingWindow(style));
@@ -49,7 +49,7 @@ public class RrAnimationStyleTest {
                 RrAnimationStyle.TOAST_IN,
                 RrAnimationStyle.TOAST_OUT, RrAnimationStyle.POWER_IN, RrAnimationStyle.POWER_OUT};
         for (int style = RrAnimationStyle.PIXEL_DISSOLVE;
-                style <= RrAnimationStyle.PHOENIX; style++) {
+                style <= RrAnimationStyle.NEURAL_SURGE; style++) {
             for (String key : keys) {
                 assertEquals(style, RrAnimationStyle.validatedStyle(key, style));
             }
@@ -77,7 +77,7 @@ public class RrAnimationStyleTest {
 
     @Test
     public void signatureMasksCompileAndAcceptBothDirections() {
-        for (int style = RrAnimationStyle.PULSE_COLLAPSE; style <= RrAnimationStyle.PHOENIX;
+        for (int style = RrAnimationStyle.PULSE_COLLAPSE; style <= RrAnimationStyle.NEURAL_SURGE;
                 style++) {
             assertTrue(RrAnimationStyle.isSignatureStyle(style));
             android.graphics.RuntimeShader mask = RrAnimationStyle.signatureMask(style, 0xff0088ff);
