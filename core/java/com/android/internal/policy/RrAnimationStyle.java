@@ -70,6 +70,14 @@ public final class RrAnimationStyle {
     public static final int HORN_SPLIT = 27;
     public static final int KANGBOW = 28;
     public static final int UNICORN_DUST = 29;
+    public static final int UNICORN_GATE = 30;
+    public static final int MANE_WAVE = 31;
+    public static final int STARDUST_SPIRAL = 32;
+    public static final int KANG_CROWN = 33;
+    public static final int SLIM_PIE = 34;
+    public static final int SIDEBAR_STACK = 35;
+    public static final int REAL_DARK = 36;
+    public static final int SLIM_RIBBON = 37;
 
     public static final int MIN_SPEED = 25;
     public static final int MAX_SPEED = 150;
@@ -108,7 +116,7 @@ public final class RrAnimationStyle {
     }
 
     static int validatedStyle(String key, int value) {
-        if (value >= UNICORN_RUSH && value <= UNICORN_DUST) {
+        if (value >= UNICORN_RUSH && value <= SLIM_RIBBON) {
             return WINDOW.equals(key) || WINDOW_EXIT.equals(key) ? value : DEFAULT;
         }
         if (isSurfaceStyle(value)) {
@@ -536,7 +544,7 @@ public final class RrAnimationStyle {
     }
 
     public static boolean isSignatureStyle(int style) {
-        return style >= PULSE_COLLAPSE && style <= UNICORN_DUST;
+        return style >= PULSE_COLLAPSE && style <= SLIM_RIBBON;
     }
 
     // Both surfaces and views supply the same page, source dimensions and visibility.
@@ -859,7 +867,7 @@ public final class RrAnimationStyle {
             + "            +tint*half(on*bell((r-iris)/10.)*smoothstep(.39,.51,t)); "
             + SIGNATURE_END;
 
-    // One lazily rasterized alpha texture for both unicorn effects. All color
+    // One lazily rasterized alpha texture for the unicorn effects. All color
     // comes from the per-transition uniform, including after a preset change.
     private static final class UnicornCrest {
         static final android.graphics.BitmapShader SHADER = create();
@@ -986,6 +994,137 @@ public final class RrAnimationStyle {
             + "        +hot*half(.8*shine+.38*dust)); "
             + SIGNATURE_END;
 
+    private static final String UNICORN_GATE_MASK = "uniform shader crest; " + SIGNATURE_START
+            + "float u = t*t*(3.-2.*t); "
+            + "float gap = .56*size.x*(1.-u)*(1.-u); "
+            + "float x = abs(p.x)-gap; "
+            + "float side = p.x < 0. ? -1. : 1.; "
+            + "float2 src = float2(.5*size.x+side*x,xy.y); "
+            + "half4 layer = page.eval(src)*half(smoothstep(-1.,0.,x)); "
+            + "float2 uv = float2(.23-x/unit,p.y/unit); "
+            + "float crestAlpha = crest.eval(uv*796.+float2(192.,212.)).a; "
+            + "float seam = bell(x/(5.*k))+.28*bell(x/(21.*k)); "
+            + "float stars = sparks((p/k+float2(0.,t*112.))/21.)*(1.-smoothstep(-6.,2.,x/k)); "
+            + "layer *= half(1.-on*.8*smoothstep(.04,.2,crestAlpha)); "
+            + "half3 light = half(on)*(tint*half(seam+crestAlpha+stars) "
+            + "        +hot*half(.5*seam+stars+smoothstep(.62,.98,crestAlpha))); "
+            + SIGNATURE_END;
+
+    private static final String MANE_WAVE_MASK = "uniform shader crest; " + SIGNATURE_START
+            + "float u = t*t*(3.-2.*t); "
+            + "float x = p.x/unit; "
+            + "float center = .5*size.y+(.5-u)*(size.y+.52*unit); "
+            + "float wave = .114*sin(6.4*x+5.*u)+.033*sin(11.*x+2.*u); "
+            + "float d = (xy.y-center)/unit-wave; "
+            + "half4 layer = page.eval(xy)*half(smoothstep(-.004,.004,d)); "
+            + "float lane = d/(.017+.008*cos(6.4*x+5.*u)); "
+            + "float hair = bell((fract(lane+.5)-.5)/.135)*(1.-smoothstep(5.8,6.3,abs(lane))); "
+            + "float cx = (u-.5)*1.45*size.x/unit; "
+            + "float cy = .114*sin(6.4*cx+5.*u)+.033*sin(11.*cx+2.*u)-.072; "
+            + "float2 uv = float2(x-cx,(xy.y-center)/unit-cy); "
+            + "float mark = crest.eval(uv*1180.+float2(192.,212.)).a; "
+            + "layer *= half(1.-.75*on*smoothstep(.04,.2,mark)); "
+            + "half3 light = half(on)*(tint*half(.84*hair+.28*bell(d/.08)+mark) "
+            + "        +hot*half(.78*bell(d/.006)+smoothstep(.58,.98,mark))); "
+            + SIGNATURE_END;
+
+    private static final String STARDUST_SPIRAL_MASK = SIGNATURE_START
+            + "float u = t*t*(3.-2.*t); "
+            + "float r = length(p); "
+            + "float radius = .5*length(size); "
+            + "float d = (r-u*radius)/k; "
+            + "half4 layer = page.eval(xy)*half(1.-smoothstep(-1.,1.,d)); "
+            + "float a = 10.99557*r/radius; "
+            + "float spoke = dot(p,float2(cos(a),sin(a)))/max(r,.001); "
+            + "float trail = (1.-smoothstep(0.,6.,d))*smoothstep(-.66*radius,0.,d*k); "
+            + "float swirl = bell((1.-spoke)*150.)*trail; "
+            + "float dust = sparks((p/k+75.)/16.)*smoothstep(.76,1.,spoke)*trail; "
+            + "float2 tip = abs(p-u*radius*float2(cos(10.99557*u),sin(10.99557*u)))/k; "
+            + "float star = bell((tip.x*tip.y)/69.)*bell(length(tip)/35.); "
+            + "half3 light = half(on)*(tint*half(swirl+.4*bell(d/6.)+dust+star) "
+            + "        +hot*half(star+.7*dust+.5*swirl)); "
+            + SIGNATURE_END;
+
+    private static final String KANG_CROWN_MASK = "uniform shader crest; " + SIGNATURE_START
+            + "float u = t*t*(3.-2.*t); "
+            + "float bounce = sin(3.141593*u); "
+            + "float drop = -size.y*(1.-u)*(1.-u)+.14*unit*bounce*bounce; "
+            + "float2 zoom = float2(.54+.46*u)+float2(.21,-.19)*bounce; "
+            + "float2 src = (p-float2(0.,drop))/zoom+.5*size; "
+            + "float2 bound = min(src,size-src); "
+            + "half4 layer = page.eval(clamp(src,float2(0.),size))*half(smoothstep(-1.,0.,min(bound.x,bound.y))); "
+            + "float2 v = (p-float2(0.,.5*drop+.19*unit-.25*size.y))/unit; "
+            + "v.y += .18; "
+            + "float x = abs(v.x); "
+            + "float top = x < .16 ? -.2+1.2*x : -.008-.57*(x-.16); "
+            + "float edge = max(max(top-v.y,v.y-.108),x-.335+.34*v.y); "
+            + "float crown = 1.-smoothstep(0.,.006,edge); "
+            + "float mark = crest.eval(v*2180.+float2(192.,212.)).a; "
+            + "float ring = bell((length(float2(p.x,9.*(p.y-.43*size.y)))/unit-.46*bounce)/.017); "
+            + "float rim = bell(edge/.009)+bell((v.y-.07)/.007)*crown; "
+            + "layer *= half(1.-.9*on*crown); "
+            + "half3 light = half(on)*(tint*half(.78*crown+ring+rim)+hot*half(rim+mark)); "
+            + SIGNATURE_END;
+
+    private static final String SLIM_PIE_MASK = SIGNATURE_START
+            + "float2 v = float2(p.x,xy.y-size.y); "
+            + "float r = length(v); "
+            + "float a = acos(clamp(-v.x/max(r,.001),-1.,1.)); "
+            + "float u = t*t*(3.-2.*t); "
+            + "float d = (3.141593*u-a)*r/k; "
+            + "half4 layer = page.eval(xy)*half(smoothstep(-1.,1.,d)); "
+            + "float segment = a*1.591549; "
+            + "float wedge = smoothstep(.015,.065,min(fract(segment),1.-fract(segment))); "
+            + "float arc = (1.-smoothstep(.039,.045,abs(r/unit-.35)))*wedge; "
+            + "float ring = bell((r/unit-.42)/.006)*smoothstep(-1.,1.,d); "
+            + "float activeSlice = abs(floor(segment)-floor(5.*u)) < .5 ? 1. : 0.; "
+            + "half3 light = half(on)*(tint*half(.72*arc+ring+.46*bell(d/8.)) "
+            + "        +hot*half(.74*arc*activeSlice+bell(d/1.8))); "
+            + SIGNATURE_END;
+
+    private static final String SIDEBAR_STACK_MASK = SIGNATURE_START
+            + "float u = t*t*(3.-2.*t); "
+            + "float b = sin(3.141593*u); "
+            + "float zoom = .19+.81*u; "
+            + "float2 src = (p-float2(size.x*(.72*(1.-u)*(1.-u)+.19*b),0.))/zoom+.5*size; "
+            + "float2 bounds = min(src,size-src); "
+            + "float d = min(bounds.x,bounds.y)/k; "
+            + "float cover = smoothstep(-1.,0.,d); "
+            + "float2 rail = float2(xy.x/size.x-.88-.33*(1.-u)*(1.-u),p.y/size.y); "
+            + "float row = floor(rail.y*5.+.5); "
+            + "float2 card = float2(rail.x,rail.y-row*.2)/float2(.142,.166)+.5; "
+            + "float2 border = min(card,1.-card); "
+            + "float inset = min(border.x,border.y); "
+            + "float stack = on*min(1.,abs(row))*smoothstep(0.,.02,inset)*(1.-cover); "
+            + "half4 layer = page.eval(clamp(src,float2(0.),size))*half(cover); "
+            + "layer += page.eval(clamp(card,0.,1.)*size)*half(.65*stack); "
+            + "half3 light = tint*half(.7*on*bell(d/4.)+.26*stack) "
+            + "        +hot*half(stack*bell(inset/.04)); "
+            + SIGNATURE_END;
+
+    private static final String REAL_DARK_MASK = SIGNATURE_START
+            + "float y = (xy.y-(1.-t)*size.y)/k; "
+            + "float cover = smoothstep(-1.,1.,y); "
+            + "half4 layer = mix(half4(0.,0.,0.,.92*on),page.eval(xy),half(cover)); "
+            + "float glow = .56*bell(y/19.)+.32*bell(y/48.)*(1.-cover); "
+            + "half3 light = half(on)*(tint*half(glow)+hot*half(bell(y/2.))); "
+            + SIGNATURE_END;
+
+    private static final String SLIM_RIBBON_MASK = SIGNATURE_START
+            + "float band = xy.y*12./size.y; "
+            + "float row = min(11.,floor(band)); "
+            + "float u = smoothstep(0.,1.,t*1.65-.058*row); "
+            + "float side = 4.*fract(.5*row)-1.; "
+            + "float x = xy.x-side*size.x*(1.-u)*(1.-u); "
+            + "float d = min(x,size.x-x)/k; "
+            + "float cover = smoothstep(-1.,0.,d)*smoothstep(0.,.02,u); "
+            + "half4 layer = page.eval(float2(clamp(x,0.,size.x),xy.y))*half(cover); "
+            + "float rim = bell(fract(band)*size.y/(24.*k))*cover; "
+            + "float shine = sin(3.141593*u)*on; "
+            + "half3 light = half(shine)*(tint*half(.5*rim+.55*bell(d/9.)) "
+            + "        +hot*half(.65*rim+bell(d/2.))); "
+            + SIGNATURE_END;
+
     public static RuntimeShader signatureMask(int style, int accent) {
         final String source;
         switch (style) {
@@ -1004,10 +1143,19 @@ public final class RrAnimationStyle {
             case HORN_SPLIT: source = HORN_SPLIT_MASK; break;
             case KANGBOW: source = KANGBOW_MASK; break;
             case UNICORN_DUST: source = UNICORN_DUST_MASK; break;
+            case UNICORN_GATE: source = UNICORN_GATE_MASK; break;
+            case MANE_WAVE: source = MANE_WAVE_MASK; break;
+            case STARDUST_SPIRAL: source = STARDUST_SPIRAL_MASK; break;
+            case KANG_CROWN: source = KANG_CROWN_MASK; break;
+            case SLIM_PIE: source = SLIM_PIE_MASK; break;
+            case SIDEBAR_STACK: source = SIDEBAR_STACK_MASK; break;
+            case REAL_DARK: source = REAL_DARK_MASK; break;
+            case SLIM_RIBBON: source = SLIM_RIBBON_MASK; break;
             default: throw new IllegalArgumentException("Unknown signature style " + style);
         }
         RuntimeShader mask = new RuntimeShader(source);
-        if (style == UNICORN_RUSH || style == UNICORN_DUST) {
+        if (style == UNICORN_RUSH || style == UNICORN_DUST || style == UNICORN_GATE
+                || style == MANE_WAVE || style == KANG_CROWN) {
             mask.setInputShader("crest", UnicornCrest.SHADER);
         }
         mask.setColorUniform("accent", accent);
@@ -1155,7 +1303,7 @@ public final class RrAnimationStyle {
     }
 
     public static boolean isSurfaceStyle(int style) {
-        return style >= PIXEL_DISSOLVE && style <= UNICORN_DUST;
+        return style >= PIXEL_DISSOLVE && style <= SLIM_RIBBON;
     }
 
     // Use the live view as the shader input. Toast roots have no parent overlay and

@@ -25,7 +25,7 @@ public class RrAnimationStyleTest {
 
     @Test
     public void destructiveWindowEffectsUseOutgoingPage() {
-        for (int style = RrAnimationStyle.DEFAULT; style <= RrAnimationStyle.UNICORN_DUST; style++) {
+        for (int style = RrAnimationStyle.DEFAULT; style <= RrAnimationStyle.SLIM_RIBBON; style++) {
             assertEquals(style == RrAnimationStyle.FRACTURE
                             || style == RrAnimationStyle.PIXEL_DISSOLVE,
                     RrAnimationStyle.destroysOutgoingWindow(style));
@@ -84,8 +84,8 @@ public class RrAnimationStyleTest {
     }
 
     @Test
-    public void aokpEffectsAreWindowOnly() {
-        for (int style = RrAnimationStyle.UNICORN_RUSH; style <= RrAnimationStyle.UNICORN_DUST;
+    public void tributeEffectsAreWindowOnly() {
+        for (int style = RrAnimationStyle.UNICORN_RUSH; style <= RrAnimationStyle.SLIM_RIBBON;
                 style++) {
             assertTrue(RrAnimationStyle.isSurfaceStyle(style));
             for (boolean opening : new boolean[] {true, false}) {
@@ -99,12 +99,12 @@ public class RrAnimationStyleTest {
             }
         }
         assertEquals(RrAnimationStyle.DEFAULT, RrAnimationStyle.validatedStyle(
-                RrAnimationStyle.WINDOW, RrAnimationStyle.UNICORN_DUST + 1));
+                RrAnimationStyle.WINDOW, RrAnimationStyle.SLIM_RIBBON + 1));
     }
 
     @Test
     public void signatureMasksCompileAndAcceptBothDirections() {
-        for (int style = RrAnimationStyle.PULSE_COLLAPSE; style <= RrAnimationStyle.UNICORN_DUST;
+        for (int style = RrAnimationStyle.PULSE_COLLAPSE; style <= RrAnimationStyle.SLIM_RIBBON;
                 style++) {
             assertTrue(RrAnimationStyle.isSignatureStyle(style));
             android.graphics.RuntimeShader mask = RrAnimationStyle.signatureMask(style, 0xff0088ff);
