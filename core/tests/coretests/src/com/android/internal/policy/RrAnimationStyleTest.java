@@ -52,22 +52,32 @@ public class RrAnimationStyleTest {
     }
 
     @Test
-    public void surfaceEffectsAreAvailableInBothDirectionsButNotForPowerButtons() {
+    public void allStylesAreAvailableOnEachDirectionOnly() {
         String[] keys = {RrAnimationStyle.WINDOW, RrAnimationStyle.WINDOW_EXIT,
-                RrAnimationStyle.TOAST_IN,
-                RrAnimationStyle.TOAST_OUT, RrAnimationStyle.POWER_IN, RrAnimationStyle.POWER_OUT};
-        for (int style = RrAnimationStyle.PIXEL_DISSOLVE;
-                style <= RrAnimationStyle.SINGULARITY; style++) {
-            for (String key : keys) {
-                assertEquals(style, RrAnimationStyle.validatedStyle(key, style));
+                RrAnimationStyle.TOAST_IN, RrAnimationStyle.TOAST_OUT,
+                RrAnimationStyle.POWER_IN, RrAnimationStyle.POWER_OUT};
+        for (String key : keys) {
+            for (int style = RrAnimationStyle.DEFAULT; style <= RrAnimationStyle.SLIM_RIBBON;
+                    style++) {
+                assertEquals(key, style, RrAnimationStyle.validatedStyle(key, style));
             }
-            assertEquals(RrAnimationStyle.DEFAULT,
-                    RrAnimationStyle.validatedStyle(RrAnimationStyle.POWER_ACTION, style));
+            assertEquals(RrAnimationStyle.DEFAULT, RrAnimationStyle.validatedStyle(key, -1));
+            assertEquals(RrAnimationStyle.DEFAULT, RrAnimationStyle.validatedStyle(
+                    key, RrAnimationStyle.SLIM_RIBBON + 1));
         }
-        assertEquals(RrAnimationStyle.DEFAULT,
-                RrAnimationStyle.validatedStyle(RrAnimationStyle.TOAST_IN, RrAnimationStyle.FLIP));
-        assertEquals(RrAnimationStyle.DEFAULT,
-                RrAnimationStyle.validatedStyle(RrAnimationStyle.POWER_OUT, Integer.MAX_VALUE));
+    }
+
+    @Test
+    public void actionButtonsOnlyAcceptTheirOwnFeedbackStyles() {
+        for (int style = RrAnimationStyle.DEFAULT; style <= RrAnimationStyle.SLIM_RIBBON;
+                style++) {
+            int expected = style == RrAnimationStyle.ZOOM || style == RrAnimationStyle.FADE
+                    ? style : RrAnimationStyle.DEFAULT;
+            assertEquals(expected, RrAnimationStyle.validatedStyle(
+                    RrAnimationStyle.POWER_ACTION, style));
+            assertEquals(RrAnimationStyle.DEFAULT,
+                    RrAnimationStyle.validatedStyle(RrAnimationStyle.TOAST_SPEED, style));
+        }
     }
 
     @Test
@@ -81,25 +91,6 @@ public class RrAnimationStyleTest {
         assertEquals(fallback, RrAnimationStyle.signatureColor(preset + "bad\"}", fallback));
         assertEquals(fallback, RrAnimationStyle.signatureColor(null, fallback));
         assertEquals(fallback, RrAnimationStyle.signatureColor("{}", fallback));
-    }
-
-    @Test
-    public void tributeEffectsAreWindowOnly() {
-        for (int style = RrAnimationStyle.UNICORN_RUSH; style <= RrAnimationStyle.SLIM_RIBBON;
-                style++) {
-            assertTrue(RrAnimationStyle.isSurfaceStyle(style));
-            for (boolean opening : new boolean[] {true, false}) {
-                assertEquals(style, RrAnimationStyle.validatedStyle(
-                        RrAnimationStyle.windowKey(opening), style));
-            }
-            for (String key : new String[] {RrAnimationStyle.TOAST_IN, RrAnimationStyle.TOAST_OUT,
-                    RrAnimationStyle.POWER_IN, RrAnimationStyle.POWER_OUT,
-                    RrAnimationStyle.POWER_ACTION}) {
-                assertEquals(RrAnimationStyle.DEFAULT, RrAnimationStyle.validatedStyle(key, style));
-            }
-        }
-        assertEquals(RrAnimationStyle.DEFAULT, RrAnimationStyle.validatedStyle(
-                RrAnimationStyle.WINDOW, RrAnimationStyle.SLIM_RIBBON + 1));
     }
 
     @Test
