@@ -116,20 +116,12 @@ public final class RrAnimationStyle {
     }
 
     static int validatedStyle(String key, int value) {
-        if (value >= UNICORN_RUSH && value <= SLIM_RIBBON) {
-            return WINDOW.equals(key) || WINDOW_EXIT.equals(key) ? value : DEFAULT;
-        }
-        if (isSurfaceStyle(value)) {
-            return WINDOW.equals(key) || WINDOW_EXIT.equals(key)
-                    || TOAST_IN.equals(key) || TOAST_OUT.equals(key)
-                    || POWER_IN.equals(key) || POWER_OUT.equals(key) ? value : DEFAULT;
-        }
-        if (value < DEFAULT || value > BOUNCE) return DEFAULT;
-        if ((TOAST_IN.equals(key) || TOAST_OUT.equals(key))
-                && (value == ROTATION || value == FLIP)) return DEFAULT;
-        if ((POWER_IN.equals(key) || POWER_OUT.equals(key)) && value == FLIP) return DEFAULT;
-        if (POWER_ACTION.equals(key) && value != ZOOM && value != FADE) return DEFAULT;
-        return value;
+        if (value < DEFAULT || value > SLIM_RIBBON) return DEFAULT;
+        // Each editor owns its own direction keys. A button press is never a menu transition.
+        if (POWER_ACTION.equals(key)) return value == ZOOM || value == FADE ? value : DEFAULT;
+        return WINDOW.equals(key) || WINDOW_EXIT.equals(key)
+                || TOAST_IN.equals(key) || TOAST_OUT.equals(key)
+                || POWER_IN.equals(key) || POWER_OUT.equals(key) ? value : DEFAULT;
     }
 
     public static int speed(Context context, String key, int userId) {
