@@ -66,6 +66,10 @@ public final class RrAnimationStyle {
     public static final int QUANTUM_STITCH = 23;
     public static final int RR_OVERDRIVE = 24;
     public static final int SINGULARITY = 25;
+    public static final int UNICORN_RUSH = 26;
+    public static final int HORN_SPLIT = 27;
+    public static final int KANGBOW = 28;
+    public static final int UNICORN_DUST = 29;
 
     public static final int MIN_SPEED = 25;
     public static final int MAX_SPEED = 150;
@@ -104,6 +108,9 @@ public final class RrAnimationStyle {
     }
 
     static int validatedStyle(String key, int value) {
+        if (value >= UNICORN_RUSH && value <= UNICORN_DUST) {
+            return WINDOW.equals(key) || WINDOW_EXIT.equals(key) ? value : DEFAULT;
+        }
         if (isSurfaceStyle(value)) {
             return WINDOW.equals(key) || WINDOW_EXIT.equals(key)
                     || TOAST_IN.equals(key) || TOAST_OUT.equals(key)
@@ -529,7 +536,7 @@ public final class RrAnimationStyle {
     }
 
     public static boolean isSignatureStyle(int style) {
-        return style >= PULSE_COLLAPSE && style <= SINGULARITY;
+        return style >= PULSE_COLLAPSE && style <= UNICORN_DUST;
     }
 
     // Both surfaces and views supply the same page, source dimensions and visibility.
@@ -852,6 +859,133 @@ public final class RrAnimationStyle {
             + "            +tint*half(on*bell((r-iris)/10.)*smoothstep(.39,.51,t)); "
             + SIGNATURE_END;
 
+    // One lazily rasterized alpha texture for both unicorn effects. All color
+    // comes from the per-transition uniform, including after a preset change.
+    private static final class UnicornCrest {
+        static final android.graphics.BitmapShader SHADER = create();
+
+        private static android.graphics.BitmapShader create() {
+            android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(
+                    384, 384, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+            canvas.translate(192f, 212f);
+            android.graphics.Path head = android.util.PathParser.createPathFromPathData(
+                    "M-134 125 Q-109 86 -118 31 Q-146 45 -172 37 Q-114 11 -104 -22 "
+                    + "Q-145 -5 -177 -22 Q-119 -32 -82 -69 Q-122 -60 -146 -77 "
+                    + "Q-65 -76 -36 -103 L-46 -145 L-4 -112 Q25 -116 46 -93 "
+                    + "L157 -165 L69 -65 Q74 -42 122 1 Q133 12 112 35 L98 41 "
+                    + "Q85 42 79 26 L20 1 Q-22 14 -12 51 Q-6 90 46 116 Q-51 81 -134 125Z");
+            android.graphics.Paint pen = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            pen.setAlpha(52);
+            canvas.drawPath(head, pen);
+            pen.setStyle(android.graphics.Paint.Style.STROKE);
+            pen.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            pen.setStrokeWidth(13f);
+            canvas.drawPath(head, pen);
+            pen.setAlpha(255);
+            pen.setStrokeWidth(4f);
+            canvas.drawPath(head, pen);
+            canvas.drawPath(android.util.PathParser.createPathFromPathData(
+                    "M19 -60 Q45 -57 50 -42 Q30 -42 19 -60 M-110 89 Q-78 -19 -25 -54 "
+                    + "M-99 -23 Q-34 -95 3 -86 M-70 88 Q-63 37 -26 14 M-3 -20 Q-54 -19 -27 24 "
+                    + "M91 10 L102 14 M55 -80L78 -89 M83 -105 L92 -103"), pen);
+            android.graphics.Shader.TileMode mode = android.graphics.Shader.TileMode.CLAMP;
+            android.graphics.BitmapShader shader = new android.graphics.BitmapShader(bitmap, mode, mode);
+            shader.setFilterMode(android.graphics.BitmapShader.FILTER_MODE_LINEAR);
+            return shader;
+        }
+    }
+
+    private static final String UNICORN_RUSH_MASK = "uniform shader crest; " + SIGNATURE_START
+            + "float u = t*t*(3.-2.*t); "
+            + "float front = 1.05*u*(2.-u)-.05; "
+            + "float2 uv = xy/size; "
+            + "float2 src = uv+float2(1.-front,0.); "
+            + "float edge = (src.x-1.)*size.x/k; "
+            + "half4 layer = page.eval(clamp(src,0.,1.)*size)*half(1.-smoothstep(0.,2.,edge)); "
+            + "float2 h = (p-float2((1.86*u-.93)*size.x,.045*unit*sin(6.283*u)))/unit; "
+            + "float mark = crest.eval(h*535.+float2(192.,212.)).a; "
+            + "float wake = smoothstep(.03,.28,-h.x)*(1.-smoothstep(.3,1.35,-h.x)); "
+            + "float y = h.y+.043*sin(10.*h.x+12.*t)+.021*sin(24.*h.x+16.*t); "
+            + "float streak = wake*bell(y/.21)*(.25+.75*bell(sin(89.*y+5.*t)/.28)); "
+            + "float rim = bell(edge/6.)+.38*bell(edge/27.); "
+            + "layer *= half(1.-.8*on*smoothstep(.01,.15,mark)); "
+            + "half3 light = half(on)*(tint*half(.8*streak+mark+.52*rim) "
+            + "        +hot*half(smoothstep(.72,1.,mark)+.4*rim)); "
+            + SIGNATURE_END;
+
+    private static final String HORN_SPLIT_MASK = SIGNATURE_START
+            + "float2 axis = float2(.83,-.55776); "
+            + "float2 normal = float2(-axis.y,axis.x); "
+            + "float dist = dot(p,normal); "
+            + "float gap = .51*dot(size,normal)*(1.-t)*(1.-t); "
+            + "float2 src = xy-normal*sign(dist)*gap; "
+            + "float seam = (abs(dist)-gap)/k; "
+            + "float2 bound = min(src,size-src); "
+            + "float coverage = smoothstep(-1.,1.,seam)*smoothstep(-1.,0.,min(bound.x,bound.y)/k); "
+            + "half4 layer = page.eval(clamp(src,float2(0.),size))*half(coverage); "
+            + "float lead = (1.65*t-.49)*unit; "
+            + "float x = (lead-dot(p,axis))/unit; "
+            + "float radius = max(.001,x*.104); "
+            + "float y = dist/unit; "
+            + "float horn = smoothstep(0.,.012,x)*(1.-smoothstep(.65,.74,x)); "
+            + "float facet = fract(x*12.+y*5.); "
+            + "float inside = horn*(1.-smoothstep(radius,radius+.004,abs(y))); "
+            + "float core = inside*(.2+.8*bell(y/(radius*.5))+.65*bell(facet/.1)); "
+            + "float glint = horn*(bell((abs(y)-radius)/.005)+.34*bell(y/.074)); "
+            + "float2 chip = (p/k-normal*sign(dist)*gap/k*.65)/21.; "
+            + "float2 seed = seedPair(floor(chip)); "
+            + "float2 fragment = abs(fract(chip)-.5); "
+            + "float shard = 1.-smoothstep(.13,.2,fragment.x+fragment.y*.53); "
+            + "float shards = shard*smoothstep(.74,.95,seed.x)*bell(seam/89.); "
+            + "half3 light = half(on)*(tint*half(inside+.55*glint+bell(seam/9.)+shards) "
+            + "        +hot*half(core+.64*glint+.5*bell(seam/2.))); "
+            + SIGNATURE_END;
+
+    private static final String KANGBOW_MASK = SIGNATURE_START
+            + "float u = t*(2.-t); "
+            + "float lift = .23*unit*sin(6.28318*u); "
+            + "float2 center = float2((1.2*u-.7)*size.x,.5*size.y+lift); "
+            + "float zoom = .29+.71*u; "
+            + "float2 src = (xy-center)/zoom+.5*size; "
+            + "float2 bound = min(src,size-src); "
+            + "float inside = smoothstep(-1.,0.,min(bound.x,bound.y)/k); "
+            + "half4 layer = page.eval(clamp(src,float2(0.),size))*half(inside); "
+            + "float phase = (xy.x/size.x+.7)/1.2; "
+            + "float y = (p.y-.23*unit*sin(6.28318*phase))/unit; "
+            + "float band = (y+.12)*25.; "
+            + "float width = 1.-smoothstep(.111,.12,abs(y)); "
+            + "float stripe = width*(.27+.11*floor(band))*(.52+.48*smoothstep(.0,.13,fract(band))); "
+            + "float tail = 1.-smoothstep(.37,.86,abs(u-phase)); "
+            + "float stars = sparks((p/k+float2(-155.*u,0.))/32.); "
+            + "float shine = bell((abs(y)-.113)/.004)+stars*bell(y/.32); "
+            + "half3 light = half(on*tail*(1.-inside))*(tint*half(stripe+.46*bell(y/.17)) "
+            + "        +hot*half(.65*shine+.16*stripe)); "
+            + SIGNATURE_END;
+
+    private static final String UNICORN_DUST_MASK = "uniform shader crest; " + SIGNATURE_START
+            + "float2 cell = floor(p/(8.*k)); "
+            + "float2 r = seedPair(cell); "
+            + "float front = 1.42*t-.2; "
+            + "float edge = front-xy.x/size.x; "
+            + "float cover = smoothstep(-.03,.03,edge+.26*(r.x-.5)); "
+            + "half4 layer = page.eval(xy)*half(cover); "
+            + "float2 center = float2((.14+.22*t)*size.x,-.035*unit); "
+            + "float2 q = (p-center)/unit; "
+            + "float2 block = (cell+.5)*8./448.-center/unit; "
+            + "float gather = smoothstep(.12,.61,t); "
+            + "float2 drift = block+gather*(r-.5)*.48; "
+            + "float mark = crest.eval(drift*500.+float2(192.,212.)).a; "
+            + "float outline = crest.eval(q*500.+float2(192.,212.)).a; "
+            + "float2 local = abs(fract(p/(8.*k))-.5); "
+            + "float square = 1.-smoothstep(.23,.39,max(local.x,local.y)); "
+            + "float dust = square*(.28+.72*r.y)*(mark*2.6+bell(edge/.13)); "
+            + "float shine = outline*(1.-gather)*smoothstep(.35,.78,outline); "
+            + "float halo = bell(edge/.085)*(.3+.7*r.x); "
+            + "half3 light = half(on)*(tint*half(dust+halo+.42*outline*(1.-gather)) "
+            + "        +hot*half(.8*shine+.38*dust)); "
+            + SIGNATURE_END;
+
     public static RuntimeShader signatureMask(int style, int accent) {
         final String source;
         switch (style) {
@@ -866,9 +1000,16 @@ public final class RrAnimationStyle {
             case QUANTUM_STITCH: source = QUANTUM_STITCH_MASK; break;
             case RR_OVERDRIVE: source = RR_OVERDRIVE_MASK; break;
             case SINGULARITY: source = SINGULARITY_MASK; break;
+            case UNICORN_RUSH: source = UNICORN_RUSH_MASK; break;
+            case HORN_SPLIT: source = HORN_SPLIT_MASK; break;
+            case KANGBOW: source = KANGBOW_MASK; break;
+            case UNICORN_DUST: source = UNICORN_DUST_MASK; break;
             default: throw new IllegalArgumentException("Unknown signature style " + style);
         }
         RuntimeShader mask = new RuntimeShader(source);
+        if (style == UNICORN_RUSH || style == UNICORN_DUST) {
+            mask.setInputShader("crest", UnicornCrest.SHADER);
+        }
         mask.setColorUniform("accent", accent);
         return mask;
     }
@@ -1014,7 +1155,7 @@ public final class RrAnimationStyle {
     }
 
     public static boolean isSurfaceStyle(int style) {
-        return style >= PIXEL_DISSOLVE && style <= SINGULARITY;
+        return style >= PIXEL_DISSOLVE && style <= UNICORN_DUST;
     }
 
     // Use the live view as the shader input. Toast roots have no parent overlay and
