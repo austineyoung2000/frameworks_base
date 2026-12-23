@@ -198,6 +198,7 @@ public final class RrAnimationStyle {
                 + " float wave = .60 * uv.x + .40 * uv.y + .035 * sin(12.*uv.y + 4.*uv.x);"
                 + " float order = clamp((wave + .36 * noise) / 1.36, .02, .98);"
                 + " float a = smoothstep(-.02, .02, order + visibility - 1.);"
+                + " if (a == 0.) return half4(0.); "
                 + " return page.eval(xy) * half(a); }");
     }
 
@@ -499,7 +500,8 @@ public final class RrAnimationStyle {
                 + "    float fade = 1.-smoothstep(.86,1.,z); "
                 + "    float trail = j > 0. ? smoothstep(0.,.21,t) : wave; "
                 + "    float opacity = j > 0. ? (.65-.115*j)*trail : 1.; "
-                + "    half4 src = page.eval(clamp(local+.5*size,float2(.5),size-.5)); "
+                + "    half4 src = half4(0.); "
+                + "    if (dist < .5) { src = page.eval(clamp(local+.5*size,float2(.5),size-.5)); } "
                 + "    if (j > 0.) { "
                 + "        src.rgb = src.rgb*(.28+.5*accent.rgb)+.2*src.a*accent.rgb; "
                 + "    } else { "
@@ -632,7 +634,7 @@ public final class RrAnimationStyle {
             + "    if (edge > 154. || sweep <= 0.) return half4(0.); "
             + "    float cover = (1.-smoothstep(-1.,1.,edge))*sweep*smoothstep(.14,.20,t); "
             + "    float2 uv = p/(.91+.09*openT)+.5*size; "
-            + "    half4 layer = page.eval(clamp(uv,float2(.5),size-.5))*half(cover); "
+            + "    half4 layer = half4(0.); if (cover != 0.) { layer = page.eval(clamp(uv,float2(.5),size-.5))*half(cover); } "
             + "    layer.rgb *= half(1.-.7*on*exp(-d/24.)); "
             + "    float spark = exp(-d/88.)*sparks(float2(x/k-t*255.,y+100.*t)/16.); "
             + "    half3 light = (tint*half(.8*exp(-d/28.)+.95*exp(-d/7.)) "
@@ -645,7 +647,7 @@ public final class RrAnimationStyle {
             + "    float ripple = on*sin(s*.077)*bell(s/67.)*smoothstep(.16,.36,t); "
             + "    float2 uv = xy+p/max(r,.01)*k*(ripple*24.+12.*bell(s/17.)*on); "
             + "    float cover = (1.-smoothstep(-4.,3.,s))*smoothstep(.19,.26,t); "
-            + "    half4 layer = page.eval(clamp(uv,float2(.5),size-.5))*half(cover); "
+            + "    half4 layer = half4(0.); if (cover != 0.) { layer = page.eval(clamp(uv,float2(.5),size-.5))*half(cover); } "
             + "    float ring = smoothstep(.20,.34,t)*on; "
             + "    float glow = .64*bell(s/34.)+bell((s+19.)/4.)+.45*bell((s-24.)/2.); "
             + "    float x = xy.x/size.x; "
@@ -817,7 +819,7 @@ public final class RrAnimationStyle {
             + "    float h = 5.5*smoothstep(-8.,85.,-d); "
             + "    float fill = 1.-smoothstep(h-.5,h+.5,abs(fiber)); "
             + "    float cover = (1.-smoothstep(-1.,1.,d))*mix(fill,1.,smoothstep(.87,1.,t)); "
-            + "    half4 layer = page.eval(xy+float2(dir*min(d,0.)*.157*k*bell(d/60.),0.))*half(cover); "
+            + "    half4 layer = half4(0.); if (cover != 0.) { layer = page.eval(xy+float2(dir*min(d,0.)*.157*k*bell(d/60.),0.))*half(cover); } "
             + "    float tail = exp(-abs(d)/84.)*(1.-smoothstep(0.,5.,d)); "
             + "    float glow = tail*(.38*bell(fiber/5.)+1.5*bell(fiber/1.25)); "
             + "    float knot = bell(d/6.)*bell(fiber/2.8); "
@@ -999,7 +1001,7 @@ public final class RrAnimationStyle {
             + "float front = 1.42*t-.2; "
             + "float edge = front-xy.x/size.x; "
             + "float cover = smoothstep(-.03,.03,edge+.26*(r.x-.5)); "
-            + "half4 layer = page.eval(xy)*half(cover); "
+            + "half4 layer = half4(0.); if (cover != 0.) { layer = page.eval(xy)*half(cover); } "
             + "float2 center = float2((.14+.22*t)*size.x,-.035*unit); "
             + "float2 q = (p-center)/unit; "
             + "float2 block = (cell+.5)*8./448.-center/unit; "
@@ -1118,7 +1120,7 @@ public final class RrAnimationStyle {
             + "float2 border = min(card,1.-card); "
             + "float inset = min(border.x,border.y); "
             + "float stack = on*min(1.,abs(row))*smoothstep(0.,.02,inset)*(1.-cover); "
-            + "half4 layer = page.eval(clamp(src,float2(0.),size))*half(cover); "
+            + "half4 layer = half4(0.); if (cover != 0.) { layer = page.eval(clamp(src,float2(0.),size))*half(cover); } "
             + "layer += page.eval(clamp(card,0.,1.)*size)*half(.65*stack); "
             + "half3 light = tint*half(.7*on*bell(d/4.)+.26*stack) "
             + "        +hot*half(stack*bell(inset/.04)); "
@@ -1140,7 +1142,7 @@ public final class RrAnimationStyle {
             + "float x = xy.x-side*size.x*(1.-u)*(1.-u); "
             + "float d = min(x,size.x-x)/k; "
             + "float cover = smoothstep(-1.,0.,d)*smoothstep(0.,.02,u); "
-            + "half4 layer = page.eval(float2(clamp(x,0.,size.x),xy.y))*half(cover); "
+            + "half4 layer = half4(0.); if (cover != 0.) { layer = page.eval(float2(clamp(x,0.,size.x),xy.y))*half(cover); } "
             + "float rim = bell(fract(band)*size.y/(24.*k))*cover; "
             + "float shine = sin(3.141593*u)*on; "
             + "half3 light = half(shine)*(tint*half(.5*rim+.55*bell(d/9.)) "
@@ -1302,12 +1304,17 @@ public final class RrAnimationStyle {
     /** Apply a view effect at visibility progress p (0 = hidden, 1 = shown). */
     public static void applyViewProgress(View view, int style, float p, boolean enter,
             float slidePx) {
+        applyViewProgress(view, style, p, enter, slidePx, false);
+    }
+
+    private static void applyViewProgress(View view, int style, float p, boolean enter,
+            float slidePx, boolean toast) {
         p = Math.max(0f, Math.min(1f, p));
         float hidden = 1f - p;
         view.setAlpha(p);
         view.setTranslationX(0f);
         view.setTranslationY(style == SLIDE ? slidePx * hidden : 0f);
-        view.setRotation(style == ROTATION ? (enter ? -28f : 28f) * hidden : 0f);
+        float rotation = style == ROTATION ? (enter ? -28f : 28f) * hidden : 0f;
         float scale = 1f;
         if (style == ZOOM || style == DEFAULT) scale = 1f - 0.16f * hidden;
         if (style == BOUNCE) {
@@ -1315,8 +1322,25 @@ public final class RrAnimationStyle {
             if (enter) scale = 0.78f + 0.22f
                     * BOUNCE_INTERPOLATOR.getInterpolation(p);
         }
+        // Resolve fitted toast geometry before writing properties, avoiding a second
+        // transform and invalidation for rotation, slide and overshooting bounce.
+        if (toast && view.getWidth() > 0 && view.getHeight() > 0) {
+            if (style == ROTATION) {
+                float aspect = (float) view.getHeight() / view.getWidth();
+                float degrees = Math.min(28f, (float) Math.toDegrees(Math.atan(aspect)) * .6f);
+                rotation = (enter ? -degrees : degrees) * hidden;
+                double angle = Math.toRadians(Math.abs(rotation));
+                scale = (float) (1.0 / (Math.cos(angle)
+                        + Math.max(aspect, 1f / aspect) * Math.sin(angle)));
+            } else if (style == BOUNCE) {
+                scale = Math.min(1f, scale);
+            }
+        } else {
+            toast = false;
+        }
+        view.setRotation(rotation);
         view.setScaleX(style == FLIP ? 1f - 0.88f * hidden : scale);
-        view.setScaleY(scale);
+        view.setScaleY(toast && style == SLIDE ? 1f - .48f * hidden : scale);
     }
 
     /** Fracture and Pixel Dissolve reveal the destination by breaking apart the old page. */
@@ -1367,16 +1391,173 @@ public final class RrAnimationStyle {
                 + "}");
     }
 
+    /**
+     * Keep only idle builders. Each animation checks out its own mutable uniforms, even
+     * when two windows use the same effect. Compiling and setting uniforms never holds
+     * the lock. Views and Shell use separate pools so captured inputs cannot cross paths.
+     */
+    public static final class MaskPool {
+        private final android.util.LruCache<Integer, RuntimeShader> mIdle =
+                new android.util.LruCache<>(2);
+
+        public RuntimeShader acquire(int style, int accent) {
+            RuntimeShader shader = mIdle.remove(style);
+            if (shader == null) return createMask(style, accent);
+            if (style >= GRAVITY_WELL) shader.setColorUniform("accent", accent);
+            return shader;
+        }
+
+        private void recycle(int style, RuntimeShader shader) {
+            mIdle.put(style, shader);
+        }
+
+        // RuntimeShader retains input shaders in both its Java map and native builder.
+        // Replace the captured BitmapShader before allowing the builder into the pool.
+        public void recycleWindow(int style, RuntimeShader shader) {
+            try {
+                shader.setInputShader("page", EmptyInput.SHADER);
+                recycle(style, shader);
+            } catch (RuntimeException ignored) {
+                // Discard the builder if it cannot be detached. Never delay Shell cleanup.
+            }
+        }
+
+        private static final class EmptyInput {
+            static final android.graphics.Shader SHADER = new android.graphics.LinearGradient(
+                    0f, 0f, 1f, 0f, 0, 0, android.graphics.Shader.TileMode.CLAMP);
+        }
+    }
+
+    // Read only the latest callback and a monotonic clock. No animation polls a sensor.
+    static final class ThermalHistory {
+        private long mHotSince = -1;
+        private int mStatus;
+
+        synchronized void record(long now, int status) {
+            mStatus = status;
+            if (status < android.os.PowerManager.THERMAL_STATUS_MODERATE) {
+                mHotSince = -1;
+            } else if (mHotSince < 0) {
+                mHotSince = now;
+            }
+        }
+
+        synchronized int level(long now) {
+            if (mStatus >= android.os.PowerManager.THERMAL_STATUS_CRITICAL) return 3;
+            if (mHotSince < 0 || now - mHotSince < 5_000) return 0;
+            return mStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE ? 2 : 1;
+        }
+    }
+
+    // One event subscription per active process. Only the background handler touches
+    // registration state. The single delayed task removes the listener; it never samples.
+    private static final class ThermalWatch implements Runnable {
+        static final ThermalWatch INSTANCE = new ThermalWatch();
+        final ThermalHistory history = new ThermalHistory();
+        private final android.os.Handler mHandler =
+                com.android.internal.os.BackgroundThread.getHandler();
+        private android.os.PowerManager mPower;
+        private android.os.PowerManager.OnThermalStatusChangedListener mListener;
+        private static final long IDLE_MS = 60_000;
+        private volatile boolean mUnavailable;
+        private boolean mActive;
+        private long mDeadline;
+
+        synchronized void use(Context context) {
+            if (mUnavailable) return;
+            // Warm starts only move a deadline. No new runnable, queue scan or IPC.
+            mDeadline = android.os.SystemClock.uptimeMillis() + IDLE_MS;
+            if (mActive) return;
+            Context app = context.getApplicationContext();
+            if (app == null) return;
+            mActive = true;
+            mHandler.post(() -> watch(app));
+        }
+
+        private void watch(Context app) {
+            if (mUnavailable) return;
+            if (mPower == null) {
+                try {
+                    android.os.PowerManager pm = app.getSystemService(android.os.PowerManager.class);
+                    if (pm == null) {
+                        mUnavailable = true;
+                        return;
+                    }
+                    mListener = new android.os.PowerManager.OnThermalStatusChangedListener() {
+                        @Override
+                        public void onThermalStatusChanged(int status) {
+                            if (mListener == this) {
+                                history.record(android.os.SystemClock.elapsedRealtime(), status);
+                            }
+                        }
+                    };
+                    pm.addThermalStatusListener(
+                            com.android.internal.os.BackgroundThread.getExecutor(), mListener);
+                    mPower = pm;
+                } catch (RuntimeException ignored) {
+                    mListener = null;
+                    mUnavailable = true;
+                    return;
+                }
+            }
+            mHandler.postDelayed(this, IDLE_MS);
+        }
+
+        @Override
+        public void run() {
+            synchronized (this) {
+                long remaining = mDeadline - android.os.SystemClock.uptimeMillis();
+                if (remaining > 0) {
+                    mHandler.postDelayed(this, remaining);
+                    return;
+                }
+                mActive = false;
+            }
+            try {
+                mPower.removeThermalStatusListener(mListener);
+            } catch (RuntimeException ignored) {
+                // Never accumulate duplicate listeners if the service is unavailable.
+                mUnavailable = true;
+            } finally {
+                mListener = null;
+                mPower = null;
+                history.record(0L, android.os.PowerManager.THERMAL_STATUS_NONE);
+            }
+        }
+    }
+
+    public static int thermalLevel(Context context) {
+        ThermalWatch watch = ThermalWatch.INSTANCE;
+        watch.use(context);
+        return watch.history.level(android.os.SystemClock.elapsedRealtime());
+    }
+
+    // Keep the live view and animator at native speed. Only coalesce expensive filter
+    // snapshots within a time slot, using the newest progress on the next update.
+    static int maskRate(int level) {
+        return level == 0 ? 0 : level == 1 ? 60 : level == 2 ? 45 : 30;
+    }
+
+    private static final MaskPool VIEW_MASKS = new MaskPool();
+
+    private static final class ToastInput {
+        // Immutable identity input. The outer blend and animated uniforms still vary.
+        static final RenderEffect ALPHA = RenderEffect.createOffsetEffect(0f, 0f);
+    }
+
     private static RuntimeShader viewMask(View view, int style) {
+        int accent = isSignatureStyle(style) ? signatureAccent(view.getContext())
+                : style >= GRAVITY_WELL ? gravityAccent(view.getContext()) : 0;
+        return VIEW_MASKS.acquire(style, accent);
+    }
+
+    private static RuntimeShader createMask(int style, int accent) {
         switch (style) {
             case PIXEL_DISSOLVE: return pixelMask();
             case FRACTURE: return viewFractureMask();
             case LIQUID_PEEL: return liquidPeelMask();
         }
-        if (isSignatureStyle(style)) {
-            return signatureMask(style, signatureAccent(view.getContext()));
-        }
-        int accent = gravityAccent(view.getContext());
+        if (isSignatureStyle(style)) return signatureMask(style, accent);
         switch (style) {
             case GRAVITY_WELL: return gravityWellMask(accent);
             case PRISM_SHIFT: return prismShiftMask(accent);
@@ -1398,10 +1579,16 @@ public final class RrAnimationStyle {
             private RuntimeShader mMask;
             private boolean mFailed;
             private int mWidth, mHeight;
+            private float mLastVisibility = Float.NaN;
+            private int mRate;
+            private long mStartNanos, mLastSlot;
 
             @Override
             public void onAnimationStart(Animator animation) {
                 mFailed = false;
+                mRate = maskRate(thermalLevel(view.getContext()));
+                mStartNanos = mRate == 0 ? 0L : System.nanoTime();
+                mLastSlot = -1;
                 view.setAlpha(enter ? 0f : 1f);
             }
 
@@ -1413,8 +1600,23 @@ public final class RrAnimationStyle {
                 int w = view.getWidth();
                 int h = view.getHeight();
                 if (mFailed || w == 0 || h == 0 || !view.isHardwareAccelerated()) {
+                    if (mMask != null) clear();
                     view.setAlpha(visibility);
                     return;
+                }
+                // Do not build a filter for a fully transparent frame. A fully visible
+                // toast still needs its original DST_IN alpha, including rounded edges.
+                if (visibility == 0f || (!toast && visibility == 1f)) {
+                    if (mMask != null) clear();
+                    view.setAlpha(visibility);
+                    return;
+                }
+                boolean sameSize = w == mWidth && h == mHeight;
+                if (sameSize && visibility == mLastVisibility) return;
+                if (mRate != 0) {
+                    long slot = (System.nanoTime() - mStartNanos) * mRate / 1_000_000_000L;
+                    if (sameSize && slot == mLastSlot && visibility < 1f) return;
+                    mLastSlot = slot;
                 }
                 try {
                     if (mMask == null) mMask = viewMask(view, style);
@@ -1429,9 +1631,10 @@ public final class RrAnimationStyle {
                         // The live toast background supplies the alpha, including rounded
                         // corners, icon padding and the second line of a longer message.
                         effect = RenderEffect.createBlendModeEffect(effect,
-                                RenderEffect.createOffsetEffect(0f, 0f), android.graphics.BlendMode.DST_IN);
+                                ToastInput.ALPHA, android.graphics.BlendMode.DST_IN);
                     }
                     view.setRenderEffect(effect);
+                    mLastVisibility = visibility;
                     view.setAlpha(1f);
                 } catch (RuntimeException e) {
                     mFailed = true;
@@ -1442,8 +1645,12 @@ public final class RrAnimationStyle {
             }
 
             private void clear() {
-                if (mMask != null) view.setRenderEffect(null);
-                mMask = null;
+                if (mMask != null) {
+                    view.setRenderEffect(null);
+                    if (!mFailed) VIEW_MASKS.recycle(style, mMask);
+                    mMask = null;
+                }
+                mLastVisibility = Float.NaN;
                 mWidth = mHeight = 0;
             }
 
@@ -1479,24 +1686,9 @@ public final class RrAnimationStyle {
         animator.setInterpolator(enter ? new DecelerateInterpolator()
                 : new AccelerateInterpolator());
         animator.addUpdateListener(value -> {
-            float p = (float) value.getAnimatedValue();
-            applyViewProgress(view, style, p, enter, toast ? view.getHeight() * .24f : slidePx);
-            if (!toast || view.getWidth() <= 0 || view.getHeight() <= 0) return;
-            if (style == ROTATION) {
-                float aspect = (float) view.getHeight() / view.getWidth();
-                float degrees = Math.min(28f, (float) Math.toDegrees(Math.atan(aspect)) * .6f);
-                view.setRotation((enter ? -degrees : degrees) * (1f - p));
-                double angle = Math.toRadians(Math.abs(view.getRotation()));
-                float fit = (float) (1.0 / (Math.cos(angle)
-                        + Math.max(aspect, 1f / aspect) * Math.sin(angle)));
-                view.setScaleX(fit);
-                view.setScaleY(fit);
-            } else if (style == SLIDE) {
-                view.setScaleY(1f - .48f * (1f - p));
-            } else if (style == BOUNCE) {
-                view.setScaleX(Math.min(1f, view.getScaleX()));
-                view.setScaleY(Math.min(1f, view.getScaleY()));
-            }
+            float fraction = value.getAnimatedFraction();
+            applyViewProgress(view, style, enter ? fraction : 1f - fraction, enter,
+                    toast ? view.getHeight() * .24f : slidePx, toast);
         });
         return animator;
     }

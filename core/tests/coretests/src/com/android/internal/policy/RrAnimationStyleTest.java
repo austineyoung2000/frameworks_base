@@ -126,6 +126,38 @@ public class RrAnimationStyleTest {
     }
 
     @Test
+    public void thermalEventsRequireSustainedHeatAndRecoverWithoutPolling() {
+        RrAnimationStyle.ThermalHistory state = new RrAnimationStyle.ThermalHistory();
+        state.record(100, android.os.PowerManager.THERMAL_STATUS_MODERATE);
+        assertEquals(0, state.level(5099));
+        assertEquals(60, RrAnimationStyle.maskRate(state.level(5100)));
+        state.record(5200, android.os.PowerManager.THERMAL_STATUS_SEVERE);
+        assertEquals(45, RrAnimationStyle.maskRate(state.level(5200)));
+        state.record(5300, android.os.PowerManager.THERMAL_STATUS_LIGHT);
+        assertEquals(0, state.level(5300));
+        state.record(5400, android.os.PowerManager.THERMAL_STATUS_CRITICAL);
+        assertEquals(30, RrAnimationStyle.maskRate(state.level(5400)));
+        state.record(5500, android.os.PowerManager.THERMAL_STATUS_NONE);
+        assertEquals(0, state.level(5500));
+    }
+
+    @Test
+    public void concurrentMasksNeverShareUniformsAndReturnedMasksCanBeReused() {
+        RrAnimationStyle.MaskPool pool = new RrAnimationStyle.MaskPool();
+        for (int style = RrAnimationStyle.PIXEL_DISSOLVE; style <= RrAnimationStyle.SLIM_RIBBON;
+                style++) {
+            android.graphics.RuntimeShader first = pool.acquire(style, 0xff0000ff);
+            android.graphics.RuntimeShader second = pool.acquire(style, 0xffff0000);
+            assertTrue(first != second);
+            first.setFloatUniform("size", 320f, 64f);
+            first.setFloatUniform("visibility", .5f);
+            android.graphics.RenderEffect.createRuntimeShaderEffect(first, "page");
+            pool.recycleWindow(style, first);
+            assertTrue(first == pool.acquire(style, 0xffffff00));
+        }
+    }
+
+    @Test
     public void allWindowStylesFinishAtExpectedAlpha() {
         for (int style = RrAnimationStyle.ROTATION; style <= RrAnimationStyle.BOUNCE; style++) {
             for (boolean enter : new boolean[] {true, false}) {
