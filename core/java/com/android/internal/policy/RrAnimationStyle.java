@@ -29,12 +29,21 @@ import android.view.animation.TranslateAnimation;
 /** Shared, bounded RR animation settings and effects. @hide */
 public final class RrAnimationStyle {
     public static final String ENABLED = "rr_animation_studio_enabled";
+    public static final String WINDOW_ENABLED = "rr_animation_window_enabled";
+    public static final String TOAST_ENABLED = "rr_animation_toast_enabled";
+    public static final String POWER_ENABLED = "rr_animation_power_enabled";
+    public static final String DIALOG_ENABLED = "rr_animation_dialog_enabled";
     public static final String WINDOW = "rr_animation_window";
     public static final String WINDOW_EXIT = "rr_animation_window_exit";
     public static final String WINDOW_SPEED = "rr_animation_window_speed";
     public static final String TOAST_IN = "rr_animation_toast_in";
     public static final String TOAST_OUT = "rr_animation_toast_out";
     public static final String TOAST_SPEED = "rr_animation_toast_speed";
+    public static final String DIALOG_IN = "rr_animation_dialog_in";
+    public static final String DIALOG_OUT = "rr_animation_dialog_out";
+    public static final String DIALOG_SPEED = "rr_animation_dialog_speed";
+    public static final int DIALOG_ENTER_MS = 260;
+    public static final int DIALOG_EXIT_MS = 200;
     public static final String POWER_IN = "rr_animation_power_in";
     public static final String POWER_OUT = "rr_animation_power_out";
     public static final String POWER_SPEED = "rr_animation_power_speed";
@@ -99,9 +108,29 @@ public final class RrAnimationStyle {
         return read(context, ENABLED, 0, userId) == 1;
     }
 
+    static String categoryKey(String key) {
+        if (WINDOW.equals(key) || WINDOW_EXIT.equals(key)) return WINDOW_ENABLED;
+        if (TOAST_IN.equals(key) || TOAST_OUT.equals(key)) return TOAST_ENABLED;
+        if (POWER_IN.equals(key) || POWER_OUT.equals(key) || POWER_ACTION.equals(key)) {
+            return POWER_ENABLED;
+        }
+        if (DIALOG_IN.equals(key) || DIALOG_OUT.equals(key)) return DIALOG_ENABLED;
+        return null;
+    }
+
+    // Existing installations keep their choices until a category is explicitly disabled.
+    public static boolean categoryEnabled(Context context, String key, int userId) {
+        String toggle = categoryKey(key);
+        return toggle != null && read(context, toggle, 1, userId) == 1;
+    }
+
+    public static boolean active(Context context, String key, int userId) {
+        return isEnabled(context, userId) && categoryEnabled(context, key, userId);
+    }
+
     /** Effective style for every runtime consumer. Previews use configuredStyle instead. */
     public static int style(Context context, String key, int userId) {
-        return isEnabled(context, userId) ? configuredStyle(context, key, userId) : DEFAULT;
+        return active(context, key, userId) ? configuredStyle(context, key, userId) : DEFAULT;
     }
 
     public static int configuredStyle(Context context, String key, int userId) {
@@ -121,6 +150,7 @@ public final class RrAnimationStyle {
         if (POWER_ACTION.equals(key)) return value == ZOOM || value == FADE ? value : DEFAULT;
         return WINDOW.equals(key) || WINDOW_EXIT.equals(key)
                 || TOAST_IN.equals(key) || TOAST_OUT.equals(key)
+                || DIALOG_IN.equals(key) || DIALOG_OUT.equals(key)
                 || POWER_IN.equals(key) || POWER_OUT.equals(key) ? value : DEFAULT;
     }
 
@@ -1359,6 +1389,11 @@ public final class RrAnimationStyle {
 
     /** Bind to the host animator so dismissal, dimming and cancellation stay synchronized. */
     public static void bindViewMask(ValueAnimator animator, View view, int style, boolean enter) {
+        bindViewMask(animator, view, style, enter, false);
+    }
+
+    private static void bindViewMask(ValueAnimator animator, View view, int style, boolean enter,
+            boolean toast) {
         class Mask extends AnimatorListenerAdapter implements ValueAnimator.AnimatorUpdateListener {
             private RuntimeShader mMask;
             private boolean mFailed;
@@ -1389,7 +1424,14 @@ public final class RrAnimationStyle {
                         mHeight = h;
                     }
                     mMask.setFloatUniform("visibility", visibility);
-                    view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(mMask, "page"));
+                    RenderEffect effect = RenderEffect.createRuntimeShaderEffect(mMask, "page");
+                    if (toast) {
+                        // The live toast background supplies the alpha, including rounded
+                        // corners, icon padding and the second line of a longer message.
+                        effect = RenderEffect.createBlendModeEffect(effect,
+                                RenderEffect.createOffsetEffect(0f, 0f), android.graphics.BlendMode.DST_IN);
+                    }
+                    view.setRenderEffect(effect);
                     view.setAlpha(1f);
                 } catch (RuntimeException e) {
                     mFailed = true;
@@ -1418,17 +1460,44 @@ public final class RrAnimationStyle {
 
     public static Animator viewAnimator(View view, int style, boolean enter, long duration,
             float slidePx) {
+        return viewAnimator(view, style, enter, duration, slidePx, false);
+    }
+
+    public static Animator toastAnimator(View view, int style, boolean enter, long duration) {
+        return viewAnimator(view, style, enter, duration, 0f, true);
+    }
+
+    private static Animator viewAnimator(View view, int style, boolean enter, long duration,
+            float slidePx, boolean toast) {
         ValueAnimator animator = ValueAnimator.ofFloat(enter ? 0f : 1f, enter ? 1f : 0f);
         animator.setDuration(duration);
         if (isSurfaceStyle(style)) {
             animator.setInterpolator(new android.view.animation.LinearInterpolator());
-            bindViewMask(animator, view, style, enter);
+            bindViewMask(animator, view, style, enter, toast);
             return animator;
         }
         animator.setInterpolator(enter ? new DecelerateInterpolator()
                 : new AccelerateInterpolator());
-        animator.addUpdateListener(value -> applyViewProgress(view, style,
-                (float) value.getAnimatedValue(), enter, slidePx));
+        animator.addUpdateListener(value -> {
+            float p = (float) value.getAnimatedValue();
+            applyViewProgress(view, style, p, enter, toast ? view.getHeight() * .24f : slidePx);
+            if (!toast || view.getWidth() <= 0 || view.getHeight() <= 0) return;
+            if (style == ROTATION) {
+                float aspect = (float) view.getHeight() / view.getWidth();
+                float degrees = Math.min(28f, (float) Math.toDegrees(Math.atan(aspect)) * .6f);
+                view.setRotation((enter ? -degrees : degrees) * (1f - p));
+                double angle = Math.toRadians(Math.abs(view.getRotation()));
+                float fit = (float) (1.0 / (Math.cos(angle)
+                        + Math.max(aspect, 1f / aspect) * Math.sin(angle)));
+                view.setScaleX(fit);
+                view.setScaleY(fit);
+            } else if (style == SLIDE) {
+                view.setScaleY(1f - .48f * (1f - p));
+            } else if (style == BOUNCE) {
+                view.setScaleX(Math.min(1f, view.getScaleX()));
+                view.setScaleY(Math.min(1f, view.getScaleY()));
+            }
+        });
         return animator;
     }
 
