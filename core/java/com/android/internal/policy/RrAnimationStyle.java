@@ -59,6 +59,9 @@ public final class RrAnimationStyle {
     public static final int RESURRECTION_RIFT = 16;
     public static final int HEARTBEAT_SHOCKWAVE = 17;
     public static final int PHOENIX = 18;
+    public static final int RESURRECTION = 19;
+    public static final int RR_ECLIPSE = 20;
+    public static final int NEURAL_SURGE = 21;
 
     public static final int MIN_SPEED = 25;
     public static final int MAX_SPEED = 150;
@@ -513,7 +516,7 @@ public final class RrAnimationStyle {
     }
 
     public static boolean isSignatureStyle(int style) {
-        return style >= PULSE_COLLAPSE && style <= PHOENIX;
+        return style >= PULSE_COLLAPSE && style <= NEURAL_SURGE;
     }
 
     // Both surfaces and views supply the same page, source dimensions and visibility.
@@ -527,6 +530,18 @@ public final class RrAnimationStyle {
             + "    float3 b = fract(float3(x)*.1031); "
             + "    b += dot(b,b.yzx+33.33); "
             + "    return fract((b.x+b.y)*b.z); "
+            + "} "
+            + "float2 seedPair(float2 a) { "
+            + "    float3 b = fract(a.xyx*float3(.1031,.1030,.0973)); "
+            + "    b += dot(b,b.yzx+33.33); "
+            + "    return fract((b.xx+b.yz)*b.zy); "
+            + "} "
+            + "float fieldAt(float2 x) { "
+            + "    float2 i = floor(x), f = fract(x); "
+            + "    f = f*f*(3.-2.*f); "
+            + "    float a = mix(seedPair(i).x,seedPair(i+float2(1.,0.)).x,f.x); "
+            + "    float b = mix(seedPair(i+float2(0.,1.)).x,seedPair(i+1.).x,f.x); "
+            + "    return mix(a,b,f.y); "
             + "} "
             + "float jag(float x) { return mix(grain(floor(x)),grain(floor(x)+1.),fract(x)); } "
             + "float sparks(float2 p) { "
@@ -626,12 +641,111 @@ public final class RrAnimationStyle {
             + "    light = (light+hot*half(dust*bell((z+35.)/243.)))*half(on); "
             + SIGNATURE_END;
 
+    private static final String RESURRECTION_MASK = SIGNATURE_START
+            + "    float u = smoothstep(0.,1.,t); "
+            + "    float2 q = xy/k; "
+            + "    float phase = xy.x/size.x; "
+            + "    float swirl = sin(phase*11.+t*6.+p.y/k*.006)*33.+23.*sin(phase*5.+t*9.); "
+            + "    float y = (p.y+(u-.5)*size.y)/k+614.*(u-.5)+swirl; "
+            + "    if (y > 370.) return page.eval(xy); "
+            + "    if (y < -680.) return half4(0.); "
+            + "    float n = fieldAt(q/65.)*130.+fieldAt(q/14.)*55.-90.; "
+            + "    float edge = y+n+100.*(seedPair(floor(q/3.)).x-.5); "
+            + "    float2 uv = xy+float2(30.*sin(y*.018+phase*12.),-75.)*k*bell(edge/85.); "
+            + "    half4 layer = page.eval(clamp(uv,float2(.5),size-.5))*half(smoothstep(-6.,5.,edge)); "
+            + "    float fire = .46*bell((y+n)/110.)+.54*bell((y+n)/62.)+bell(edge/20.); "
+            + "    float dust = 0.; "
+            + "    for (int i=0; i<4; ++i) { "
+            + "        float j = float(i); "
+            + "        float drift = sin(q.y*.009+3.*j+u*8.)*(18.+6.*j); "
+            + "        float2 pos = q+float2(drift,u*(size.y/k+784.+j*138.)); "
+            + "        float2 grid = (pos+79.*j)/(7.+5.*j); "
+            + "        float2 rnd = seedPair(floor(grid)); "
+            + "        float2 delta = fract(grid)-.15-.7*rnd; "
+            + "        dust += smoothstep(.55,.99,rnd.x)*bell(length(delta*float2(1.,.95-.15*j))/.095); "
+            + "    } "
+            + "    dust *= bell((y+120.)/245.); "
+            + "    half3 light = (tint*half(fire+1.8*dust)+hot*half(bell(edge/6.)+dust))*half(on); "
+            + SIGNATURE_END;
+
+    private static final String RR_ECLIPSE_MASK = SIGNATURE_START
+            + "    float r = length(p)/k; "
+            + "    float2 dir = p/max(length(p),.001); "
+            + "    float extent = length(size)/k; "
+            + "    float ring = 156.*smoothstep(0.,.32,t)+(.58*extent-156.)*smoothstep(.4,1.,t); "
+            + "    float inner = .55*extent*smoothstep(.28,.99,t); "
+            + "    float s = r-ring; "
+            + "    float u = smoothstep(0.,1.,t); "
+            + "    float2 uv = p/(.82+.18*u)+.5*size; "
+            + "    half4 face = page.eval(clamp(uv,float2(.5),size-.5)); "
+            + "    float cover = (1.-smoothstep(-2.,2.,r-inner))*smoothstep(.28,.34,t); "
+            + "    if (r < inner-40. && cover >= 1.) return face; "
+            + "    float n = fieldAt(dir*9.+s*.025+t*7.)*.52 "
+            + "            +fieldAt(dir*32.+s*.032-t*4.)*.32+fieldAt(dir*85.+t*5.)*.16; "
+            + "    float edge = s-12.*(n-.5); "
+            + "    float disc = (1.-smoothstep(-2.,2.,edge))*smoothstep(0.,.08,t); "
+            + "    half4 layer = mix(half4(0.,0.,0.,max(.56*on,disc)),face,half(cover)); "
+            + "    float corona = exp(-abs(edge)/29.)*(.65+n)+bell(edge/6.) "
+            + "            +smoothstep(.30,.83,n)*exp(-abs(s)/72.)*1.4; "
+            + "    float angle = 5.*t-2.7; "
+            + "    float flare = bell(length(dir-float2(cos(angle),sin(angle)))/.13)*bell(s/29.); "
+            + "    half3 light = (tint*half(corona+flare)+hot*half(bell(edge/2.9)+flare)) "
+            + "            *half(on*(1.-cover)); "
+            + "    light += tint*half(on*bell((r-inner)/6.)*.7*smoothstep(.28,.44,t)); "
+            + SIGNATURE_END;
+
+    private static final String NEURAL_SURGE_MASK = SIGNATURE_START
+            + "    float s = length(p)/k+100.-(.5*length(size)/k+274.)*t; "
+            + "    if (s > 265.) return half4(0.); "
+            + "    if (s < -510.) return page.eval(xy); "
+            + "    float2 q = xy/k; "
+            + "    float2 dir = p/max(length(p),.001); "
+            + "    float2 d2 = float2(dir.x*dir.x-dir.y*dir.y,2.*dir.x*dir.y); "
+            + "    float2 d4 = float2(d2.x*d2.x-d2.y*d2.y,2.*d2.x*d2.y); "
+            + "    float2 d5 = float2(dot(d4,dir*float2(1.,-1.)),dot(d4,dir.yx)); "
+            + "    float sin7 = dot(d5,d2.yx); "
+            + "    float reveal = s+fieldAt(q/88.)*102.-50.; "
+            + "    half4 layer = page.eval(xy)*half(1.-smoothstep(-16.,8.,reveal)); "
+            + "    float glow = .36*bell(reveal/55.); "
+            + "    float shine = 0.; "
+            + "    for (int i=0; i<3; ++i) { "
+            + "        float j = float(i); "
+            + "        float wave = bell((s+60.+j*45.+65.*dot(d5,float2(sin(j),cos(j))))/130.); "
+            + "        float spark = bell((s+100.+j*58.+35.*sin7)/26.); "
+            + "        if (wave+spark > .01) { "
+            + "            float spacing = 66.-14.*j; "
+            + "            float2 z = (q+float2(83.*j,35.*j))/spacing; "
+            + "            z += .65*float2(fieldAt(z*.91),fieldAt(z*.8+21.)); "
+            + "            float2 f = fract(z), id = floor(z); "
+            + "            float nearA = 9., nearB = 9.; "
+            + "            for (int ix=0; ix<3; ++ix) { "
+            + "                for (int iy=0; iy<3; ++iy) { "
+            + "                    float2 cell = float2(float(ix),float(iy))-1.; "
+            + "                    float2 v = cell+.12+.76*seedPair(cell+id)-f; "
+            + "                    float d = dot(v,v); "
+            + "                    nearB = min(nearB,max(nearA,d)); "
+            + "                    nearA = min(nearA,d); "
+            + "                } "
+            + "            } "
+            + "            float path = (sqrt(nearB)-sqrt(nearA))*spacing; "
+            + "            float node = bell(sqrt(nearA)*spacing/3.); "
+            + "            glow += .74*wave*(.58*exp(-path/5.)+1.2*bell(path/1.6)+node); "
+            + "            shine += .56*wave*bell(path/.85)+1.1*spark*bell(path/2.7); "
+            + "        } "
+            + "    } "
+            + "    half3 light = (tint*half(glow)+hot*half(shine))*half(on); "
+            + SIGNATURE_END;
+
     public static RuntimeShader signatureMask(int style, int accent) {
         final String source;
         switch (style) {
+            case PULSE_COLLAPSE: return pulseCollapseMask(accent);
             case RESURRECTION_RIFT: source = RESURRECTION_RIFT_MASK; break;
             case HEARTBEAT_SHOCKWAVE: source = HEARTBEAT_SHOCKWAVE_MASK; break;
             case PHOENIX: source = PHOENIX_MASK; break;
+            case RESURRECTION: source = RESURRECTION_MASK; break;
+            case RR_ECLIPSE: source = RR_ECLIPSE_MASK; break;
+            case NEURAL_SURGE: source = NEURAL_SURGE_MASK; break;
             default: throw new IllegalArgumentException("Unknown signature style " + style);
         }
         RuntimeShader mask = new RuntimeShader(source);
@@ -780,7 +894,7 @@ public final class RrAnimationStyle {
     }
 
     public static boolean isSurfaceStyle(int style) {
-        return style >= PIXEL_DISSOLVE && style <= PHOENIX;
+        return style >= PIXEL_DISSOLVE && style <= NEURAL_SURGE;
     }
 
     // Use the live view as the shader input. Toast roots have no parent overlay and
