@@ -1128,7 +1128,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                 a.initialize(animationRange.width(), animationRange.height(),
                         endBounds.width(), endBounds.height());
             }
-            // Quarter-speed RR windows need 1600 ms before the system scale is applied.
+            // Allow the slowest supported RR window speed before applying system scale.
             a.restrictDuration(rrAnimation == null ? MAX_ANIMATION_DURATION
                     : Math.max(MAX_ANIMATION_DURATION, RrAnimationStyle.duration(
                             RrAnimationStyle.WINDOW_DURATION_MS, RrAnimationStyle.MIN_SPEED)));
