@@ -602,6 +602,16 @@ public class NavigationBarView extends FrameLayout {
         updateDisabledSystemUiStateFlags(sysUiState);
     }
 
+    private void artwork(ButtonDispatcher dispatcher, int slot, boolean stock) {
+        boolean enabled = QuickStepContract.isLegacyMode(mNavBarMode) && !mUseCarModeUi;
+        for (View view : dispatcher.getViews()) {
+            if (view instanceof com.android.internal.policy.RrNavButton button) {
+                button.setArtworkSlot(enabled ? slot : -1, true);
+                button.useOriginalArtwork(stock);
+            }
+        }
+    }
+
     public void updateNavButtonIcons() {
         // We have to replace or restore the back and home button icons when exiting or entering
         // carmode, respectively. Recents are not available in CarMode in nav bar so change
@@ -615,6 +625,8 @@ public class NavigationBarView extends FrameLayout {
         }
         getHomeButton().setImageDrawable(homeIcon);
         getBackButton().setImageDrawable(backIcon);
+        artwork(getBackButton(), 0, isBackDismissIme);
+        artwork(getHomeButton(), 1, false);
 
         updateRecentsIcon();
 
@@ -835,6 +847,9 @@ public class NavigationBarView extends FrameLayout {
 
     void setNavBarMode(int mode, boolean imeDrawsImeNavBar) {
         mNavBarMode = mode;
+        artwork(getBackButton(), 0, (mNavbarFlags & NAVBAR_BACK_DISMISS_IME) != 0);
+        artwork(getHomeButton(), 1, false);
+        artwork(getRecentsButton(), 2, mDockedStackExists);
         mImeDrawsImeNavBar = imeDrawsImeNavBar;
         mBarTransitions.onNavigationModeChanged(mNavBarMode);
         mEdgeBackGestureHandler.onNavigationModeChanged(mNavBarMode);
@@ -935,6 +950,7 @@ public class NavigationBarView extends FrameLayout {
     }
 
     private void updateRecentsIcon() {
+        artwork(getRecentsButton(), 2, mDockedStackExists);
         mDockedIcon.setRotation(mDockedStackExists && mIsVertical ? 90 : 0);
         getRecentsButton().setImageDrawable(mDockedStackExists ? mDockedIcon : mRecentIcon);
         mBarTransitions.reapplyDarkIntensity();

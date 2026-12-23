@@ -50,7 +50,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.widget.ImageView;
+import com.android.internal.policy.RrNavButton;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.logging.MetricsLogger;
@@ -65,7 +65,7 @@ import com.android.systemui.res.R;
 import com.android.systemui.shared.navigationbar.KeyButtonRipple;
 import com.android.systemui.shared.system.QuickStepContract;
 
-public class KeyButtonView extends ImageView implements ButtonInterface {
+public class KeyButtonView extends RrNavButton implements ButtonInterface {
     private static final String TAG = KeyButtonView.class.getSimpleName();
 
     private final boolean mPlaySounds;
@@ -490,6 +490,8 @@ public class KeyButtonView extends ImageView implements ButtonInterface {
     @Override
     public void setDarkIntensity(float darkIntensity) {
         mDarkIntensity = darkIntensity;
+        setArtworkTint(com.android.internal.graphics.ColorUtils.blendARGB(
+                0xffffffff, 0xff000000, darkIntensity));
 
         Drawable drawable = getDrawable();
         if (drawable != null) {
