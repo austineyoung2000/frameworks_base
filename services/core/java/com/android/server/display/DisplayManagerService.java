@@ -351,6 +351,7 @@ public final class DisplayManagerService extends SystemService {
 
     // Display mode chosen by user.
     private Display.Mode mUserPreferredMode;
+    private final @Nullable Nx809jResolutionGuard mNx809jResolutionGuard;
     @HdrConversionMode.ConversionMode
     private final int mDefaultHdrConversionMode;
     // HDR conversion mode chosen by user
@@ -751,6 +752,8 @@ public final class DisplayManagerService extends SystemService {
         mMinimumBrightnessSpline = Spline.createSpline(lux, nits);
 
         mCurrentUserId = UserHandle.USER_SYSTEM;
+        mNx809jResolutionGuard = Nx809jResolutionGuard.enabled(mContext)
+                ? new Nx809jResolutionGuard(mContext, new Nx809jResolutionHost()) : null;
         ColorSpace[] colorSpaces = SurfaceControl.getCompositionColorSpaces();
         mWideColorSpace = colorSpaces[1];
         mOverlayProperties = SurfaceControl.getOverlaySupport();
@@ -860,6 +863,7 @@ public final class DisplayManagerService extends SystemService {
 
     @Override
     public void onUserSwitching(@Nullable TargetUser from, @NonNull TargetUser to) {
+        if (mNx809jResolutionGuard != null) mNx809jResolutionGuard.userChanged();
         final int newUserId = to.getUserIdentifier();
         final int userSerial = getUserManager().getUserSerialNumber(newUserId);
         synchronized (mSyncRoot) {
@@ -1004,6 +1008,7 @@ public final class DisplayManagerService extends SystemService {
         scheduleTopologiesReload(mCurrentUserId, /*isUserSwitching=*/ false);
 
         mSecondaryDisplayPolicy.forceEnableMirrorBuiltInDisplaySettingIfNeeded();
+        if (mNx809jResolutionGuard != null) mNx809jResolutionGuard.recoverAfterBoot();
     }
 
     @VisibleForTesting
@@ -1424,6 +1429,7 @@ public final class DisplayManagerService extends SystemService {
     }
 
     private void restoreResolutionFromBackup() {
+        if (mNx809jResolutionGuard != null) return;
         int savedMode = Settings.Secure.getIntForUser(mContext.getContentResolver(),
                 Settings.Secure.SCREEN_RESOLUTION_MODE,
                 RESOLUTION_MODE_UNKNOWN, UserHandle.USER_CURRENT);
@@ -1513,7 +1519,8 @@ public final class DisplayManagerService extends SystemService {
         final int width = Settings.Global.getInt(mContext.getContentResolver(),
                 Settings.Global.USER_PREFERRED_RESOLUTION_WIDTH, Display.INVALID_DISPLAY_WIDTH);
         Display.Mode mode = new Display.Mode(width, height, refreshRate);
-        mUserPreferredMode = isResolutionAndRefreshRateValid(mode) ? mode : null;
+        mUserPreferredMode = isResolutionAndRefreshRateValid(mode)
+                && !isNx809jUnguardedLow(Display.INVALID_DISPLAY, mode) ? mode : null;
         if (mUserPreferredMode != null) {
             mDisplayDeviceRepo.forEachLocked((DisplayDevice device) -> {
                 device.setUserPreferredDisplayModeLocked(mode);
@@ -2954,14 +2961,19 @@ public final class DisplayManagerService extends SystemService {
         DisplayMode userPreferredDisplayMode = mPersistentDataStore.getUserPreferredDisplayMode(
                 userSerial, device);
         if (userPreferredDisplayMode == null) {
-            return null;
+            return nativeIfNx809jLowBootLocked(device);
         }
         Point userPreferredResolution = userPreferredDisplayMode.getResolution();
         float refreshRate = userPreferredDisplayMode.getRefreshRate();
         Display.Mode.Builder modeBuilder = new Display.Mode.Builder();
         modeBuilder.setResolution(userPreferredResolution.x, userPreferredResolution.y);
         modeBuilder.setRefreshRate(refreshRate);
-        return modeBuilder.build();
+        Display.Mode mode = modeBuilder.build();
+        if (mNx809jResolutionGuard != null && isNx809jPanelLocked(device)
+                && Nx809jResolutionGuard.isLow(mode)) {
+            return findNx809jNativeModeLocked(device, refreshRate);
+        }
+        return mode;
     }
 
     @GuardedBy("mSyncRoot")
@@ -3073,6 +3085,9 @@ public final class DisplayManagerService extends SystemService {
     void setUserPreferredDisplayModeInternal(
             int displayId, @Nullable Display.Mode mode, boolean storeMode) {
         synchronized (mSyncRoot) {
+            if (isNx809jUnguardedLow(displayId, mode)) {
+                throw new IllegalArgumentException("Use guarded NX809J resolution settings");
+            }
             if (mode != null && !isResolutionAndRefreshRateValid(mode)
                     && displayId == Display.INVALID_DISPLAY) {
                 throw new IllegalArgumentException("width, height and refresh rate of mode should "
@@ -3098,6 +3113,9 @@ public final class DisplayManagerService extends SystemService {
     }
 
     void  storeModeLocked(int displayId, @Nullable Display.Mode mode) {
+        if (isNx809jUnguardedLow(displayId, mode)) {
+            throw new IllegalArgumentException("Cannot persist experimental low resolution");
+        }
         int resolutionHeight = mode == null ? Display.INVALID_DISPLAY_HEIGHT
                 : mode.getPhysicalHeight();
         int resolutionWidth = mode == null ? Display.INVALID_DISPLAY_WIDTH
@@ -3171,6 +3189,11 @@ public final class DisplayManagerService extends SystemService {
             return;
         }
         synchronized (mSyncRoot) {
+            for (ModeRequestManager.UserPreferredModeRequest request : requests) {
+                if (isNx809jUnguardedLow(request.mDisplayId, request.mMode)) {
+                    throw new IllegalArgumentException("Use guarded NX809J resolution settings");
+                }
+            }
             boolean requestSuccessful =
                     mLogicalDisplayMapper.onUserPreferredModesRequestedLocked(requests);
 
@@ -5552,11 +5575,177 @@ public final class DisplayManagerService extends SystemService {
         }
     }
 
+
+    private boolean isNx809jUnguardedLow(int displayId, @Nullable Display.Mode mode) {
+        return mNx809jResolutionGuard != null
+                && (displayId == Display.DEFAULT_DISPLAY || displayId == Display.INVALID_DISPLAY)
+                && mode != null && (mode.getPhysicalWidth() == Nx809jResolutionGuard.LOW_WIDTH
+                        || mode.getPhysicalHeight() == Nx809jResolutionGuard.LOW_HEIGHT);
+    }
+
+    private boolean isNx809jPanelLocked(@Nullable DisplayDevice device) {
+        if (device == null) return false;
+        DisplayDeviceInfo info = device.getDisplayDeviceInfoLocked();
+        if (info.type != Display.TYPE_INTERNAL) return false;
+        boolean nativeMode = false, lowMode = false;
+        for (Display.Mode mode : info.supportedModes) {
+            nativeMode |= Nx809jResolutionGuard.isNative(mode);
+            lowMode |= Nx809jResolutionGuard.isLow(mode);
+        }
+        return nativeMode && lowMode;
+    }
+
+    private Display.Mode findNx809jNativeModeLocked(DisplayDevice device, float rate) {
+        Display.Mode fallback = null;
+        for (Display.Mode mode : device.getDisplayDeviceInfoLocked().supportedModes) {
+            if (Nx809jResolutionGuard.isNative(mode)) {
+                if (Float.compare(mode.getRefreshRate(), rate) == 0) return mode;
+                if (fallback == null) fallback = mode;
+            }
+        }
+        return fallback;
+    }
+
+    private Display.Mode nativeIfNx809jLowBootLocked(@Nullable DisplayDevice device) {
+        if (mNx809jResolutionGuard == null || !isNx809jPanelLocked(device)) return null;
+        DisplayDeviceInfo info = device.getDisplayDeviceInfoLocked();
+        for (Display.Mode mode : info.supportedModes) {
+            if (mode.getModeId() == info.modeId && Nx809jResolutionGuard.isLow(mode)) {
+                return findNx809jNativeModeLocked(device, mode.getRefreshRate());
+            }
+        }
+        return null;
+    }
+
+    private final class Nx809jResolutionHost implements Nx809jResolutionGuard.Host {
+        @Override
+        public int currentUser() {
+            synchronized (mSyncRoot) { return mCurrentUserId; }
+        }
+
+        @Override
+        public boolean isReady() {
+            synchronized (mSyncRoot) {
+                return mSystemReady && !mSafeMode
+                        && isNx809jPanelLocked(getDeviceForDisplayLocked(Display.DEFAULT_DISPLAY));
+            }
+        }
+
+        @Override
+        public Display.Mode activeMode() {
+            synchronized (mSyncRoot) {
+                DisplayDevice device = getDeviceForDisplayLocked(Display.DEFAULT_DISPLAY);
+                if (!isNx809jPanelLocked(device)) return null;
+                DisplayDeviceInfo info = device.getDisplayDeviceInfoLocked();
+                for (Display.Mode mode : info.supportedModes) {
+                    if (mode.getModeId() == info.modeId) return mode;
+                }
+                return null;
+            }
+        }
+
+        @Override
+        public Display.Mode findMode(int width, int height, float refreshRate) {
+            synchronized (mSyncRoot) {
+                DisplayDevice device = getDeviceForDisplayLocked(Display.DEFAULT_DISPLAY);
+                if (!isNx809jPanelLocked(device)) return null;
+                for (Display.Mode mode : device.getDisplayDeviceInfoLocked().supportedModes) {
+                    if (mode.getPhysicalWidth() == width && mode.getPhysicalHeight() == height
+                            && Float.compare(mode.getRefreshRate(), refreshRate) == 0) {
+                        return mode;
+                    }
+                }
+                return null;
+            }
+        }
+
+        @Override
+        public boolean applyTemporary(Display.Mode mode) {
+            synchronized (mSyncRoot) {
+                DisplayDevice device = getDeviceForDisplayLocked(Display.DEFAULT_DISPLAY);
+                if (!isNx809jPanelLocked(device) || findMode(mode.getPhysicalWidth(),
+                        mode.getPhysicalHeight(), mode.getRefreshRate()) == null) return false;
+                // Bypass PDS and backup: only the in-memory LocalDisplayDevice preference changes.
+                device.setUserPreferredDisplayModeLocked(mode);
+                Display.Mode preferred = device.getUserPreferredDisplayModeLocked();
+                return preferred != null && preferred.getPhysicalWidth() == mode.getPhysicalWidth()
+                        && preferred.getPhysicalHeight() == mode.getPhysicalHeight()
+                        && Float.compare(preferred.getRefreshRate(), mode.getRefreshRate()) == 0;
+            }
+        }
+    }
+
     @VisibleForTesting
     final class BinderService extends IDisplayManager.Stub {
         BinderService() {
             super(PermissionEnforcer.fromContext(getContext()));
         }
+
+        @Override
+        public long beginNx809jResolutionTrial(IBinder owner) {
+            beginNx809jResolutionTrial_enforcePermission();
+            final int uid = Binder.getCallingUid();
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                return mNx809jResolutionGuard == null ? 0
+                        : mNx809jResolutionGuard.begin(owner, uid);
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public long getNx809jResolutionTrialRemaining(long trialToken) {
+            getNx809jResolutionTrialRemaining_enforcePermission();
+            final int uid = Binder.getCallingUid();
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                return mNx809jResolutionGuard == null ? -1
+                        : mNx809jResolutionGuard.remaining(trialToken, uid);
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public boolean confirmNx809jResolutionTrial(long trialToken) {
+            confirmNx809jResolutionTrial_enforcePermission();
+            final int uid = Binder.getCallingUid();
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                return mNx809jResolutionGuard == null ? false
+                        : mNx809jResolutionGuard.confirm(trialToken, uid);
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public boolean revertNx809jResolutionTrial(long trialToken) {
+            revertNx809jResolutionTrial_enforcePermission();
+            final int uid = Binder.getCallingUid();
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                return mNx809jResolutionGuard == null ? false
+                        : mNx809jResolutionGuard.revert(trialToken, uid);
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public boolean restoreNx809jNativeResolution() {
+            restoreNx809jNativeResolution_enforcePermission();
+            
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                return mNx809jResolutionGuard == null ? false
+                        : mNx809jResolutionGuard.nativeResolution();
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
 
         /**
          * Returns information about the specified logical display.

@@ -298,4 +298,16 @@ interface IDisplayManager {
     // Set the display topology
     @EnforcePermission("MANAGE_DISPLAYS")
     void setDisplayTopology(in DisplayTopology topology);
+
+    // NX809J experimental guarded screen resolution; no-op on other devices.
+    @EnforcePermission("MODIFY_USER_PREFERRED_DISPLAY_MODE")
+    long beginNx809jResolutionTrial(in IBinder owner);
+    @EnforcePermission("MODIFY_USER_PREFERRED_DISPLAY_MODE")
+    long getNx809jResolutionTrialRemaining(long token);
+    @EnforcePermission("MODIFY_USER_PREFERRED_DISPLAY_MODE")
+    boolean confirmNx809jResolutionTrial(long token);
+    @EnforcePermission("MODIFY_USER_PREFERRED_DISPLAY_MODE")
+    boolean revertNx809jResolutionTrial(long token);
+    @EnforcePermission("MODIFY_USER_PREFERRED_DISPLAY_MODE")
+    boolean restoreNx809jNativeResolution();
 }

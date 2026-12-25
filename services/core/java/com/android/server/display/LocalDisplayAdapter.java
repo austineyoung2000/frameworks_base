@@ -1388,6 +1388,13 @@ final class LocalDisplayAdapter extends DisplayAdapter {
         }
 
         private void updateBootDisplayMode() {
+            // A guarded low mode is never a hardware boot preference.
+            if (Nx809jResolutionGuard.enabled(getContext()) && mIsFirstDisplay
+                    && mStaticDisplayInfo.isInternal
+                    && Nx809jResolutionGuard.isLow(mUserPreferredMode)) {
+                mSurfaceControlProxy.clearBootDisplayMode(getDisplayTokenLocked());
+                return;
+            }
             if (mUserPreferredModeId == INVALID_MODE_ID) {
                 mSurfaceControlProxy.clearBootDisplayMode(getDisplayTokenLocked());
             } else {
