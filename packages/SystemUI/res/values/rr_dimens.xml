@@ -69,4 +69,8 @@
     <dimen name="usb_island_margin">16dp</dimen>
     <dimen name="usb_island_max_width">448dp</dimen>
     <dimen name="usb_island_corner_radius">32dp</dimen>
+    <!-- Optional physical-edge targets for the built-in phone status bar. A negative value
+         keeps the existing RR additive padding behavior. Override both in the device tree. -->
+    <dimen name="rr_status_bar_edge_padding_start">-1dp</dimen>
+    <dimen name="rr_status_bar_edge_padding_end">-1dp</dimen>
 </resources>

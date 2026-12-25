@@ -437,6 +437,60 @@ class PhoneStatusBarViewTest : SysuiTestCase() {
     }
 
     @Test
+    fun physicalEdgePadding_usesStockTargetWithoutAddingSafeInsetsTwice() {
+        context.orCreateTestableResources.addOverride(R.dimen.rr_status_bar_edge_padding_start, 11)
+        context.orCreateTestableResources.addOverride(R.dimen.rr_status_bar_edge_padding_end, 11)
+        view.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        view.setInsetsFetcher { Insets.of(3, 0, 20, 0) }
+
+        val contents = view.requireViewById<View>(R.id.status_bar_contents)
+        assertThat(view.paddingStart + contents.paddingStart).isEqualTo(11)
+        // The privacy reservation wins over the smaller stock target.
+        assertThat(view.paddingEnd + contents.paddingEnd + systemIconsContainer.paddingEnd)
+            .isEqualTo(20)
+    }
+
+    @Test
+    fun physicalEdgePadding_negativeAdjustmentStopsAtSafeBoundary() {
+        context.orCreateTestableResources.addOverride(R.dimen.rr_status_bar_edge_padding_start, 11)
+        context.orCreateTestableResources.addOverride(R.dimen.rr_status_bar_edge_padding_end, 11)
+        view.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        view.setInsetsFetcher { Insets.of(3, 0, 20, 0) }
+        view.setExtraStatusBarPaddingDp(-100, 0, -100)
+
+        val contents = view.requireViewById<View>(R.id.status_bar_contents)
+        assertThat(contents.paddingStart).isEqualTo(0)
+        assertThat(contents.paddingEnd).isEqualTo(0)
+        assertThat(systemIconsContainer.paddingEnd).isEqualTo(0)
+        assertThat(view.paddingEnd).isEqualTo(20)
+    }
+
+    @Test
+    fun physicalEdgePadding_positiveAdjustmentRespondsPastPrivacyInset() {
+        context.orCreateTestableResources.addOverride(R.dimen.rr_status_bar_edge_padding_start, 11)
+        context.orCreateTestableResources.addOverride(R.dimen.rr_status_bar_edge_padding_end, 11)
+        view.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        view.setInsetsFetcher { Insets.of(0, 0, 20, 0) }
+        view.setExtraStatusBarPaddingDp(0, 0, 5)
+
+        val contents = view.requireViewById<View>(R.id.status_bar_contents)
+        val delta = Math.round(5 * view.resources.displayMetrics.density)
+        assertThat(contents.paddingEnd + systemIconsContainer.paddingEnd).isEqualTo(delta)
+    }
+
+    @Test
+    fun physicalEdgePadding_updatesWhenSafeInsetsChange() {
+        context.orCreateTestableResources.addOverride(R.dimen.rr_status_bar_edge_padding_start, 11)
+        context.orCreateTestableResources.addOverride(R.dimen.rr_status_bar_edge_padding_end, 11)
+        view.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        view.setInsetsFetcher { Insets.of(0, 0, 20, 0) }
+        view.setInsetsFetcher { Insets.NONE }
+
+        val contents = view.requireViewById<View>(R.id.status_bar_contents)
+        assertThat(contents.paddingEnd + systemIconsContainer.paddingEnd).isEqualTo(11)
+    }
+
+    @Test
     fun onTouchEvent_downEventNotHandledIfOutsideTouchableRegion_whenFlagEnabled() {
         val touchableRegion = Region.obtain().apply { set(0, 0, 200, 200) }
         view.updateTouchableRegion(touchableRegion)

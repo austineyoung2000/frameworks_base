@@ -456,23 +456,57 @@ public class PhoneStatusBarView extends FrameLayout {
         to.addView(weather, at);
     }
 
+    /**
+     * An opt-in device can specify the desired distance from the physical display edge rather
+     * than adding more padding on top of the content insets. Secondary displays keep the legacy
+     * layout, since the device overlay describes only the built-in panel.
+     */
+    private boolean usesPhysicalEdgePadding() {
+        return getResources().getDimensionPixelSize(R.dimen.rr_status_bar_edge_padding_start) >= 0
+                && getResources().getDimensionPixelSize(R.dimen.rr_status_bar_edge_padding_end) >= 0
+                && mContext.getDisplayId() == Display.DEFAULT_DISPLAY;
+    }
+
     private void updatePaddings() {
-        int statusBarPaddingStart = getResources().getDimensionPixelSize(
-                R.dimen.status_bar_padding_start);
+        int startPadding = getResources().getDimensionPixelSize(
+                R.dimen.status_bar_padding_start) + mStatusBarPaddingStart;
+        int endPadding = getResources().getDimensionPixelSize(
+                R.dimen.status_bar_padding_end) + mStatusBarPaddingEnd;
+        int iconsEndPadding = getResources().getDimensionPixelSize(
+                R.dimen.status_bar_icons_padding_end);
+
+        if (usesPhysicalEdgePadding()) {
+            // The root already spans the screen and reserves the privacy dot, rounded corners
+            // and display cutout through its safe content insets. Never move children into that
+            // reserved area with negative padding: it can clip the last battery glyph even
+            // though the physical display still has room.
+            final int defaultStartPadding = Math.max(0, getResources().getDimensionPixelSize(
+                    R.dimen.rr_status_bar_edge_padding_start) - getPaddingStart());
+            final int defaultEndPadding = Math.max(0, getResources().getDimensionPixelSize(
+                    R.dimen.rr_status_bar_edge_padding_end) - getPaddingEnd());
+            // Adjust relative to the effective (safe) default, so positive values respond
+            // immediately even when the reserved inset exceeds the device's target.
+            startPadding = Math.max(0, defaultStartPadding + mStatusBarPaddingStart);
+            final int availableEndPadding = Math.max(0,
+                    defaultEndPadding + mStatusBarPaddingEnd);
+            // Spend the requested end spacing only once, including the inner icon container.
+            iconsEndPadding = Math.min(iconsEndPadding, availableEndPadding);
+            endPadding = availableEndPadding - iconsEndPadding;
+        }
 
         findViewById(R.id.status_bar_contents).setPaddingRelative(
-                statusBarPaddingStart + mStatusBarPaddingStart,
+                startPadding,
                 getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top) + mStatusBarPaddingTop,
-                getResources().getDimensionPixelSize(R.dimen.status_bar_padding_end) + mStatusBarPaddingEnd,
+                endPadding,
                 0);
 
         findViewById(R.id.notification_lights_out)
-                .setPaddingRelative(0, statusBarPaddingStart + mStatusBarPaddingStart, 0, 0);
+                .setPaddingRelative(0, startPadding, 0, 0);
 
         findViewById(R.id.system_icons).setPaddingRelative(
                 getResources().getDimensionPixelSize(R.dimen.status_bar_icons_padding_start),
                 getResources().getDimensionPixelSize(R.dimen.status_bar_icons_padding_top),
-                getResources().getDimensionPixelSize(R.dimen.status_bar_icons_padding_end),
+                iconsEndPadding,
                 getResources().getDimensionPixelSize(R.dimen.status_bar_icons_padding_bottom)
         );
     }
@@ -526,6 +560,12 @@ public class PhoneStatusBarView extends FrameLayout {
                 insets.top,
                 insets.right,
                 getPaddingBottom());
+
+        // The physical-edge target depends on the newly calculated insets (rotation, cutout,
+        // privacy dot). Reconcile it immediately instead of leaving stale child padding.
+        if (usesPhysicalEdgePadding()) {
+            updatePaddings();
+        }
 
         // Apply negative paddings to centered area layout so that we'll actually be on the center.
         Display display = getDisplay();
