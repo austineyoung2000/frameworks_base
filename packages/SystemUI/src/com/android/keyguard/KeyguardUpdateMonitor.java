@@ -3834,7 +3834,10 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
         // change in charging current while plugged in
         if (nowPluggedIn && (current.maxChargingWattage != old.maxChargingWattage
                 || current.maxChargingCurrent != old.maxChargingCurrent
-                || current.maxChargingVoltage != old.maxChargingVoltage)) {
+                || current.maxChargingVoltage != old.maxChargingVoltage
+                || (current.nx809jTelemetry && (current.nx809jUsbPowerUw != old.nx809jUsbPowerUw
+                        || current.nx809jUsbCurrentUa != old.nx809jUsbCurrentUa
+                        || current.nx809jUsbVoltageUv != old.nx809jUsbVoltageUv)))) {
             return true;
         }
 

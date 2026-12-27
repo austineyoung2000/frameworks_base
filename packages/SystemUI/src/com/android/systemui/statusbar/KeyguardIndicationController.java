@@ -284,6 +284,7 @@ public class KeyguardIndicationController {
     private boolean mBatteryDead;
     private boolean mIncompatibleCharger;
     private int mChargingWattage;
+    private int mNx809jNegotiatedWattage = -1;
     private int mChargingCurrent;
     private int mChargingVoltage;
     private int mTemperature;
@@ -1751,6 +1752,10 @@ public class KeyguardIndicationController {
         if (mChargingWattage > 0) {
             details.add(String.format(Locale.US, "%.1f", mChargingWattage / 1_000_000f) + "W");
         }
+        if (mNx809jNegotiatedWattage > 0) {
+            details.add(mContext.getString(R.string.nx809j_charging_max_watts,
+                    mNx809jNegotiatedWattage / 1_000_000f));
+        }
         if (mChargingVoltage > 0) {
             details.add(String.format(Locale.US, "%.1f", mChargingVoltage / 1_000_000f) + "V");
         }
@@ -1844,6 +1849,9 @@ public class KeyguardIndicationController {
         pw.println("  mPowerCharged: " + mPowerCharged);
         pw.println("  mChargingSpeed: " + mChargingSpeed);
         pw.println("  mChargingWattage: " + mChargingWattage);
+        if (mNx809jNegotiatedWattage > 0) {
+            pw.println("  NX809J negotiated maximum (uW): " + mNx809jNegotiatedWattage);
+        }
         pw.println("  mChargingStatus: " + mChargingStatus);
         pw.println("  mMessageToShowOnScreenOn: " + mBiometricErrorMessageToShowOnScreenOn);
         pw.println("  mDozing: " + mDozing);
@@ -1903,6 +1911,16 @@ public class KeyguardIndicationController {
             mChargingWattage = status.maxChargingWattage;
             mChargingCurrent = status.maxChargingCurrent;
             mChargingVoltage = status.maxChargingVoltage;
+            mNx809jNegotiatedWattage = -1;
+            if (status.nx809jTelemetry) {
+                mNx809jNegotiatedWattage = status.maxChargingWattage;
+                // Show actual estimates only, never the negotiated ceiling as live input.
+                mChargingWattage = status.nx809jUsbPowerUw > 0
+                        && status.nx809jUsbPowerUw <= Integer.MAX_VALUE
+                        ? (int) status.nx809jUsbPowerUw : -1;
+                mChargingCurrent = status.nx809jUsbCurrentUa;
+                mChargingVoltage = status.nx809jUsbVoltageUv;
+            }
             mTemperature = status.temperature;
             final Intent stickyBattery = mContext.registerReceiver(null,
                     new IntentFilter(Intent.ACTION_BATTERY_CHANGED));

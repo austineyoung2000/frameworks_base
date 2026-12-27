@@ -66,6 +66,10 @@ public class BatteryStatus {
     public final int maxChargingWattage;
     public final int maxChargingCurrent;
     public final int maxChargingVoltage;
+    public final boolean nx809jTelemetry;
+    public final long nx809jUsbPowerUw;
+    public final int nx809jUsbCurrentUa;
+    public final int nx809jUsbVoltageUv;
     public final int temperature;
     public final boolean present;
     public final Optional<Boolean> incompatibleCharger;
@@ -88,6 +92,10 @@ public class BatteryStatus {
         this.maxChargingCurrent = 0;
         this.maxChargingVoltage = 0;
         this.temperature = 0;
+        this.nx809jTelemetry = false;
+        this.nx809jUsbPowerUw = -1;
+        this.nx809jUsbCurrentUa = -1;
+        this.nx809jUsbVoltageUv = -1;
         this.oemChargeStatus = false;
         this.present = present;
         this.incompatibleCharger = Optional.empty();
@@ -114,12 +122,22 @@ public class BatteryStatus {
         present = batteryChangedIntent.getBooleanExtra(EXTRA_PRESENT, true);
         this.incompatibleCharger = incompatibleCharger;
 
-        maxChargingWattage = calculateMaxChargingMicroWatt(batteryChangedIntent);
+        nx809jTelemetry = batteryChangedIntent.getBooleanExtra(
+                BatteryManager.EXTRA_NX809J_TELEMETRY, false);
+        nx809jUsbPowerUw = batteryChangedIntent.getLongExtra(
+                BatteryManager.EXTRA_NX809J_USB_POWER_UW, -1);
+        nx809jUsbCurrentUa = batteryChangedIntent.getIntExtra(
+                BatteryManager.EXTRA_NX809J_USB_CURRENT_UA, -1);
+        nx809jUsbVoltageUv = batteryChangedIntent.getIntExtra(
+                BatteryManager.EXTRA_NX809J_USB_VOLTAGE_UV, -1);
+        maxChargingWattage = nx809jTelemetry
+                && batteryChangedIntent.getIntExtra(EXTRA_MAX_CHARGING_VOLTAGE, -1) <= 0
+                ? -1 : calculateMaxChargingMicroWatt(batteryChangedIntent);
         maxChargingCurrent = batteryChangedIntent.getIntExtra(EXTRA_MAX_CHARGING_CURRENT, -1);
         final int maxChargingMicroVolt =
                 batteryChangedIntent.getIntExtra(EXTRA_MAX_CHARGING_VOLTAGE, -1);
         maxChargingVoltage = maxChargingMicroVolt > 0
-                ? maxChargingMicroVolt : DEFAULT_CHARGING_VOLTAGE_MICRO_VOLT;
+                ? maxChargingMicroVolt : (nx809jTelemetry ? -1 : DEFAULT_CHARGING_VOLTAGE_MICRO_VOLT);
         temperature = batteryChangedIntent.getIntExtra(EXTRA_TEMPERATURE, -1);
     }
 
@@ -393,6 +411,10 @@ public class BatteryStatus {
                 batteryChangedIntent.getIntExtra(EXTRA_MAX_CHARGING_CURRENT, -1);
         int maxChargingMicroVolt = batteryChangedIntent.getIntExtra(EXTRA_MAX_CHARGING_VOLTAGE, -1);
 
+        if (batteryChangedIntent.getBooleanExtra(BatteryManager.EXTRA_NX809J_TELEMETRY, false)
+                && maxChargingMicroVolt <= 0) {
+            return CHARGING_UNKNOWN;
+        }
         return calculateChargingSpeed(context, maxChargingMicroCurrent, maxChargingMicroVolt);
     }
 

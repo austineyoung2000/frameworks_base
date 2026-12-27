@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Negotiated charging capability, not instantaneous measured power. -->
+    <string name="nx809j_charging_max_watts">%1$.1f W max</string>
+</resources>

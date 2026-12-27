@@ -1111,7 +1111,10 @@ public final class BatteryService extends SystemService {
         int chargeCurrentUa = mHealthInfo.maxChargingCurrentMicroamps;
         int chargeVoltageUv = mHealthInfo.maxChargingVoltageMicrovolts;
         int oemRatedWatts = 0;
-        if (mOemChargeInfoReady
+        // NX809J: the HAL maximum is a capability, never replace it with live USB data.
+        if (IS_NX809J) {
+            publishNx809jTelemetry(intent);
+        } else if (mOemChargeInfoReady
                 && (mHealthInfo.chargerAcOnline || mHealthInfo.chargerUsbOnline)) {
             if (mHasOplusChg && readUsbSupplyInt(VOOC_ACTIVE_PATH) == 1) {
                 // During VOOC/SuperVOOC the usb/current_now node reads 0, but the battery
@@ -1168,6 +1171,33 @@ public final class BatteryService extends SystemService {
         args.arg2 = intent;
         args.arg3 = forceUpdate;
         mHandler.obtainMessage(MSG_BROADCAST_BATTERY_CHANGED, args).sendToTarget();
+    }
+
+    private static final boolean IS_NX809J = "NX809J".equalsIgnoreCase(Build.DEVICE);
+    private Nx809jBatteryTelemetry mNx809jTelemetry = Nx809jBatteryTelemetry.unknown();
+
+    // Called only on an existing battery broadcast after boot; never poll sysfs at boot
+    // or write charging controls from system_server. Missing/denied nodes stay unknown.
+    private void publishNx809jTelemetry(Intent intent) {
+        boolean wired = mHealthInfo.chargerAcOnline || mHealthInfo.chargerUsbOnline;
+        boolean sampleUsb = mOemChargeInfoReady && wired;
+        int usbUv = sampleUsb ? readUsbSupplyInt(USB_VOLTAGE_PATH) : 0;
+        int usbUa = sampleUsb ? readUsbSupplyInt(USB_CURRENT_PATH) : 0;
+        int oemType = sampleUsb
+                ? readUsbSupplyInt("/sys/class/qcom-battery/oem_charger_type") : -1;
+        int soh = sampleUsb
+                ? readUsbSupplyInt("/sys/class/qcom-battery/soh") : -1;
+        mNx809jTelemetry = Nx809jBatteryTelemetry.sample(
+                sampleUsb, usbUv, usbUa, mHealthInfo.batteryVoltageMillivolts,
+                mHealthInfo.batteryCurrentMicroamps, oemType, soh);
+        intent.putExtra(BatteryManager.EXTRA_NX809J_TELEMETRY, true);
+        intent.putExtra(BatteryManager.EXTRA_NX809J_USB_VOLTAGE_UV, mNx809jTelemetry.usbUv);
+        intent.putExtra(BatteryManager.EXTRA_NX809J_USB_CURRENT_UA, mNx809jTelemetry.usbUa);
+        intent.putExtra(BatteryManager.EXTRA_NX809J_USB_POWER_UW, mNx809jTelemetry.usbUw);
+        intent.putExtra(BatteryManager.EXTRA_NX809J_BATTERY_POWER_PROXY_UW,
+                mNx809jTelemetry.batteryProxyUw);
+        intent.putExtra(BatteryManager.EXTRA_NX809J_OEM_CHARGER_TYPE, mNx809jTelemetry.oemType);
+        intent.putExtra(BatteryManager.EXTRA_NX809J_OEM_SOH_RAW, mNx809jTelemetry.sohRaw);
     }
 
     // --- adapter-side charging info for accurate fast-charge wattage display ---
@@ -1921,6 +1951,10 @@ public final class BatteryService extends SystemService {
                 pw.println("  Capacity level: " + mHealthInfo.batteryCapacityLevel);
                 pw.println("  Maximum capacity: " + mHealthInfo.batteryFullChargeUah);
                 pw.println("  Design capacity: " + mHealthInfo.batteryFullChargeDesignCapacityUah);
+                if (IS_NX809J) {
+                    pw.println("  NX809J last broadcast telemetry (-1 = unknown): "
+                            + mNx809jTelemetry);
+                }
             } else {
                 Shell shell = new Shell();
                 shell.exec(mBinderService, null, fd, null, args, null, new ResultReceiver(null));
