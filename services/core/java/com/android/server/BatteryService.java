@@ -832,7 +832,11 @@ public final class BatteryService extends SystemService {
         mBatteryLevelCritical =
                 mHealthInfo.batteryStatus != BatteryManager.BATTERY_STATUS_UNKNOWN
                         && mHealthInfo.batteryLevel <= mCriticalBatteryLevel;
+        final int previousPlug = mPlugType;
         mPlugType = plugType(mHealthInfo);
+        if (IS_NX809J && previousPlug != mPlugType) {
+            mNx809jPlugGeneration++;
+        }
 
         if (DEBUG) {
             Slog.d(TAG, "Processing new values: "
@@ -1175,6 +1179,55 @@ public final class BatteryService extends SystemService {
 
     private static final boolean IS_NX809J = "NX809J".equalsIgnoreCase(Build.DEVICE);
     private Nx809jBatteryTelemetry mNx809jTelemetry = Nx809jBatteryTelemetry.unknown();
+    // Guard plug generation with mLock; never acquire the live lock from mLock.
+    private long mNx809jPlugGeneration;
+    private final Object mNx809jLiveLock = new Object();
+    private long mNx809jLiveAt = -1;
+    private long mNx809jLiveGeneration = -1;
+    private Nx809jBatteryTelemetry mNx809jLive = Nx809jBatteryTelemetry.unknown();
+
+    private boolean nx809jCanSampleLocked() {
+        return mOemChargeInfoReady && !mUpdatesStopped && mHealthInfo != null
+                && (mHealthInfo.chargerAcOnline || mHealthInfo.chargerUsbOnline);
+    }
+
+    // Called only by privileged on-demand readers; no periodic system_server work.
+    // Sysfs I/O is outside mLock so it cannot stall the health callback or shutdown checks.
+    private Nx809jBatteryTelemetry sampleNx809jLiveTelemetry() {
+        synchronized (mNx809jLiveLock) {
+            final long generation;
+            final int batteryMv;
+            final int batteryUa;
+            synchronized (mLock) {
+                if (!nx809jCanSampleLocked()) {
+                    mNx809jLiveAt = -1;
+                    return Nx809jBatteryTelemetry.unknown();
+                }
+                generation = mNx809jPlugGeneration;
+                batteryMv = mHealthInfo.batteryVoltageMillivolts;
+                batteryUa = mHealthInfo.batteryCurrentMicroamps;
+                if (mNx809jLiveAt >= 0 && mNx809jLiveGeneration == generation
+                        && SystemClock.elapsedRealtime() - mNx809jLiveAt < 2000) {
+                    return mNx809jLive;
+                }
+            }
+            Nx809jBatteryTelemetry sample = Nx809jBatteryTelemetry.sample(true,
+                    readUsbSupplyInt(USB_VOLTAGE_PATH), readUsbSupplyInt(USB_CURRENT_PATH),
+                    batteryMv, batteryUa,
+                    readUsbSupplyInt("/sys/class/qcom-battery/oem_charger_type"),
+                    readUsbSupplyInt("/sys/class/qcom-battery/soh"));
+            synchronized (mLock) {
+                if (!nx809jCanSampleLocked() || generation != mNx809jPlugGeneration) {
+                    mNx809jLiveAt = -1;
+                    return Nx809jBatteryTelemetry.unknown();
+                }
+                mNx809jLive = sample;
+                mNx809jLiveGeneration = generation;
+                mNx809jLiveAt = SystemClock.elapsedRealtime();
+                return sample;
+            }
+        }
+    }
 
     // Called only on an existing battery broadcast after boot; never poll sysfs at boot
     // or write charging controls from system_server. Missing/denied nodes stay unknown.
@@ -2107,6 +2160,10 @@ public final class BatteryService extends SystemService {
                 dumpProto(fd);
             } else {
                 dumpInternal(fd, pw, args);
+                if (IS_NX809J && (args.length == 0 || "-a".equals(args[0]))) {
+                    pw.println("  NX809J live telemetry (read-only): "
+                            + sampleNx809jLiveTelemetry());
+                }
             }
         }
 
@@ -2123,6 +2180,15 @@ public final class BatteryService extends SystemService {
         @Override
         @RequiresPermission(value = android.Manifest.permission.BATTERY_STATS, conditional = true)
         public int getProperty(int id, final BatteryProperty prop) throws RemoteException {
+            if (id == BatteryManager.BATTERY_PROPERTY_NX809J_USB_SAMPLE) {
+                if (!IS_NX809J) return -1;
+                mContext.enforceCallingPermission(android.Manifest.permission.BATTERY_STATS,
+                        null);
+                long packed = sampleNx809jLiveTelemetry().packedUsbSample();
+                if (packed < 0) return -1;
+                prop.setLong(packed);
+                return 0;
+            }
             switch (id) {
                 case BatteryManager.BATTERY_PROPERTY_STATE_OF_HEALTH:
                     if (stateOfHealthPublic()) {
@@ -2158,6 +2224,12 @@ public final class BatteryService extends SystemService {
             }
 
             final int result = mHealthServiceWrapper.getProperty(id, prop);
+            if (IS_NX809J && id == BatteryManager.BATTERY_PROPERTY_STATE_OF_HEALTH) {
+                // Raw OEM SOH (e.g. 9200) is not a verified percentage. Do not
+                // substitute capacity retention or a different OEM's gauge.
+                return result == 0 && Nx809jBatteryTelemetry.validHealthPercent(prop.getLong())
+                        ? 0 : -1;
+            }
             if (id == BatteryManager.BATTERY_PROPERTY_STATE_OF_HEALTH
                     && (result != 0 || prop.getLong() <= 0)) {
                 final int gaugeHealth = BypassChargeController.readGaugeHealthPercent();
