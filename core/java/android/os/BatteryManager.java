@@ -144,19 +144,40 @@ public class BatteryManager {
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final String EXTRA_MAX_CHARGING_VOLTAGE = "max_charging_voltage";
 
-    /** NX809J-only telemetry marker. @hide */
+    /**
+     * NX809J-only telemetry marker.
+     * @hide
+     */
     public static final String EXTRA_NX809J_TELEMETRY = "nx809j_telemetry";
-    /** Last validated input voltage in µV; -1 if unavailable. @hide */
+    /**
+     * Last validated input voltage in µV; -1 if unavailable.
+     * @hide
+     */
     public static final String EXTRA_NX809J_USB_VOLTAGE_UV = "nx809j_usb_voltage_uv";
-    /** Last validated input current in µA; -1 if unavailable. @hide */
+    /**
+     * Last validated input current in µA; -1 if unavailable.
+     * @hide
+     */
     public static final String EXTRA_NX809J_USB_CURRENT_UA = "nx809j_usb_current_ua";
-    /** Last validated input power estimate in µW; -1 if unavailable. @hide */
+    /**
+     * Last validated input power estimate in µW; -1 if unavailable.
+     * @hide
+     */
     public static final String EXTRA_NX809J_USB_POWER_UW = "nx809j_usb_power_uw";
-    /** Positive battery-side V*I proxy, not verified pack power; -1 if unavailable. @hide */
+    /**
+     * Positive battery-side V*I proxy, not verified pack power; -1 if unavailable.
+     * @hide
+     */
     public static final String EXTRA_NX809J_BATTERY_POWER_PROXY_UW = "nx809j_battery_proxy_uw";
-    /** Raw ZTE charger type, not a wattage class; -1 if unavailable. @hide */
+    /**
+     * Raw ZTE charger type, not a wattage class; -1 if unavailable.
+     * @hide
+     */
     public static final String EXTRA_NX809J_OEM_CHARGER_TYPE = "nx809j_oem_charger_type";
-    /** Raw ZTE SOH, not a calibrated percentage; -1 if unavailable. @hide */
+    /**
+     * Raw ZTE SOH, not a calibrated percentage; -1 if unavailable.
+     * @hide
+     */
     public static final String EXTRA_NX809J_OEM_SOH_RAW = "nx809j_oem_soh_raw";
 
     /**
