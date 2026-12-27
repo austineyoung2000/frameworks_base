@@ -51,6 +51,14 @@ final class Nx809jBatteryTelemetry {
                 soh > 0 && soh <= 10_000 ? soh : UNKNOWN);
     }
 
+    long packedUsbSample() {
+        return usbUw > 0 ? ((long) usbUv << 32) | (usbUa & 0xffffffffL) : -1;
+    }
+
+    static boolean validHealthPercent(long value) {
+        return value >= 1 && value <= 100;
+    }
+
     @Override
     public String toString() {
         return "usbUv=" + usbUv + " usbUa=" + usbUa + " usbUw=" + usbUw
