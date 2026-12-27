@@ -149,6 +149,13 @@ public class BatteryManager {
      * @hide
      */
     public static final String EXTRA_NX809J_TELEMETRY = "nx809j_telemetry";
+
+    /**
+     * Internal NX809J validated USB sample: high 32 bits µV, low 32 bits µA.
+     * Requires BATTERY_STATS; unavailable on other devices.
+     * @hide
+     */
+    public static final int BATTERY_PROPERTY_NX809J_USB_SAMPLE = 0x4e580001;
     /**
      * Last validated input voltage in µV; -1 if unavailable.
      * @hide
