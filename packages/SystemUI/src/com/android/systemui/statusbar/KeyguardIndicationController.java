@@ -285,6 +285,13 @@ public class KeyguardIndicationController {
     private boolean mIncompatibleCharger;
     private int mChargingWattage;
     private int mNx809jNegotiatedWattage = -1;
+    private static final boolean IS_NX809J = "NX809J".equalsIgnoreCase(android.os.Build.DEVICE);
+    private static final long NX809J_REFRESH_MS = 5000;
+    private boolean mNx809jTelemetryActive;
+    private boolean mNx809jPollInFlight;
+    private boolean mNx809jDestroyed;
+    private int mNx809jPollGeneration;
+    private final Runnable mNx809jPoll = this::pollNx809jInput;
     private int mChargingCurrent;
     private int mChargingVoltage;
     private int mTemperature;
@@ -333,6 +340,7 @@ public class KeyguardIndicationController {
     private final ScreenLifecycle.Observer mScreenObserver = new ScreenLifecycle.Observer() {
         @Override
         public void onScreenTurnedOn() {
+            updateNx809jPolling();
             mHandler.removeMessages(MSG_RESET_ERROR_MESSAGE_ON_SCREEN_ON);
             if (mBiometricErrorMessageToShowOnScreenOn != null) {
                 String followUpMessage = mFaceLockedOutThisAuthSession
@@ -350,6 +358,7 @@ public class KeyguardIndicationController {
 
         @Override
         public void onScreenTurnedOff() {
+            updateNx809jPolling();
             if (mFaceDetectionRunning) {
                 mFaceDetectionRunning = false;
                 mBiometricErrorMessageToShowOnScreenOn = null;
@@ -585,6 +594,8 @@ public class KeyguardIndicationController {
      * Cleanup
      */
     public void destroy() {
+        mNx809jDestroyed = true;
+        mNx809jPollGeneration++;
         mHandler.removeCallbacksAndMessages(null);
         mHideBiometricMessageHandler.cancel();
         mHideTransientMessageHandler.cancel();
@@ -1353,6 +1364,72 @@ public class KeyguardIndicationController {
             // If we unlock and return to keyguard quickly, previous error should not be shown
             hideTransientIndication();
         }
+        updateNx809jPolling();
+    }
+
+    private boolean shouldPollNx809j() {
+        return IS_NX809J && !mNx809jDestroyed && mNx809jTelemetryActive
+                && mVisible && !mDozing && !mDreaming && mPowerPluggedInWired
+                && !mPowerCharged && mScreenLifecycle.getScreenState() == SCREEN_ON
+                && Settings.System.getIntForUser(mContext.getContentResolver(),
+                        Settings.System.LOCKSCREEN_BATTERY_INFO, 1,
+                        UserHandle.USER_CURRENT) == 1;
+    }
+
+    private void updateNx809jPolling() {
+        if (!IS_NX809J) return;
+        mHandler.removeCallbacks(mNx809jPoll);
+        if (!shouldPollNx809j()) {
+            mNx809jPollGeneration++;
+        } else if (!mNx809jPollInFlight) {
+            mHandler.post(mNx809jPoll);
+        }
+    }
+
+    private void pollNx809jInput() {
+        if (!shouldPollNx809j() || mNx809jPollInFlight) return;
+        mNx809jPollInFlight = true;
+        final int generation = mNx809jPollGeneration;
+        mBackgroundExecutor.execute(() -> {
+            long result = Long.MIN_VALUE;
+            try {
+                BatteryManager manager = mContext.getSystemService(BatteryManager.class);
+                if (manager != null) {
+                    result = manager.getLongProperty(
+                            BatteryManager.BATTERY_PROPERTY_NX809J_USB_SAMPLE);
+                }
+            } catch (RuntimeException e) {
+                // Unavailable telemetry is not a charger failure.
+                Log.w(TAG, "NX809J USB sample unavailable", e);
+            }
+            final long packed = result;
+            mExecutor.execute(() -> {
+                mNx809jPollInFlight = false;
+                if (generation == mNx809jPollGeneration && shouldPollNx809j()) {
+                    int uv = (int) (packed >>> 32);
+                    int ua = (int) packed;
+                    int uw = -1;
+                    if (packed >= 0 && uv >= 3_000_000 && uv <= 30_000_000
+                            && ua > 0 && ua <= 10_000_000) {
+                        uw = (int) ((long) uv * ua / 1_000_000L);
+                    } else {
+                        uv = -1;
+                        ua = -1;
+                    }
+                    if (mChargingVoltage != uv || mChargingCurrent != ua
+                            || mChargingWattage != uw) {
+                        mChargingVoltage = uv;
+                        mChargingCurrent = ua;
+                        mChargingWattage = uw;
+                        updateDeviceEntryIndication(false);
+                    }
+                }
+                if (shouldPollNx809j()) {
+                    mHandler.removeCallbacks(mNx809jPoll);
+                    mHandler.postDelayed(mNx809jPoll, NX809J_REFRESH_MS);
+                }
+            });
+        });
     }
 
     private void setPersistentUnlockMessage(String persistentUnlockMessage) {
@@ -1903,15 +1980,20 @@ public class KeyguardIndicationController {
             boolean isChargingOrFull = status.status == BatteryManager.BATTERY_STATUS_CHARGING
                     || status.isCharged();
             boolean wasPluggedIn = mPowerPluggedIn;
+            boolean wasWired = mPowerPluggedInWired;
             mPowerPluggedInWired = status.isPluggedInWired() && isChargingOrFull;
             mPowerPluggedInWireless = status.isPluggedInWireless() && isChargingOrFull;
             mPowerPluggedInDock = status.isPluggedInDock() && isChargingOrFull;
             mPowerPluggedIn = isPowerPluggedIn(status, isChargingOrFull);
             mPowerCharged = status.isCharged();
+            if (IS_NX809J && wasWired != mPowerPluggedInWired) {
+                mNx809jPollGeneration++;
+            }
             mChargingWattage = status.maxChargingWattage;
             mChargingCurrent = status.maxChargingCurrent;
             mChargingVoltage = status.maxChargingVoltage;
             mNx809jNegotiatedWattage = -1;
+            mNx809jTelemetryActive = status.nx809jTelemetry;
             if (status.nx809jTelemetry) {
                 mNx809jNegotiatedWattage = status.maxChargingWattage;
                 // Show actual estimates only, never the negotiated ceiling as live input.
@@ -1946,6 +2028,7 @@ public class KeyguardIndicationController {
             mKeyguardLogger.logRefreshBatteryInfo(isChargingOrFull, mPowerPluggedIn, mBatteryLevel,
                     mBatteryDefender);
             updateDeviceEntryIndication(!wasPluggedIn && mPowerPluggedInWired);
+            updateNx809jPolling();
         }
 
         @Override
@@ -2332,6 +2415,7 @@ public class KeyguardIndicationController {
                         return;
                     }
                     mDozing = dozing;
+                    updateNx809jPolling();
 
                     if (mDozing) {
                         hideBiometricMessage();
@@ -2346,6 +2430,7 @@ public class KeyguardIndicationController {
                         return;
                     }
                     mDreaming = dreaming;
+                    updateNx809jPolling();
 
                     if (mDreaming) {
                         hideBiometricMessage();
