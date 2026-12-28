@@ -365,6 +365,9 @@ class VintfHalVibrator {
 
         @Override
         public long on(long vibrationId, long stepId, PrebakedSegment prebaked) {
+            if (Nx809jHapticsCompat.skipsPrebakedEffect(prebaked.getEffectId())) {
+                return 0; // Unsupported: never send these broken requests to the donor HAL.
+            }
             Trace.traceBegin(TRACE_TAG_VIBRATOR, "HalVibrator.onPrebaked");
             try {
                 synchronized (mLock) {
@@ -604,7 +607,7 @@ class VintfHalVibrator {
             builder.setFrequencyProfile(
                     loadFrequencyProfile(capabilities, resonantFrequency));
 
-            return builder.build();
+            return Nx809jHapticsCompat.filterInfo(builder.build());
         }
 
         private void loadInfoForPrimitives(VibratorInfo.Builder builder, int capabilities) {

@@ -113,6 +113,24 @@ public class PrebakedFallbackAdapterTest {
 
     @Test
     @EnableFlags(Flags.FLAG_REMOVE_HIDL_SUPPORT)
+    public void testNx809jFilteredEffects_respectsCallerFallbackPermission() {
+        mFallbackEffects.put(EFFECT_CLICK, VibrationEffect.createOneShot(10, DEFAULT_AMPLITUDE));
+        mFallbackEffects.put(EFFECT_TICK, VibrationEffect.createOneShot(5, DEFAULT_AMPLITUDE));
+        VibratorInfo filtered = Nx809jHapticsCompat.filterInfo(BASIC_VIBRATOR_INFO, true);
+        PrebakedSegment noFallback = new PrebakedSegment(EFFECT_TICK, false,
+                VibrationEffect.EFFECT_STRENGTH_LIGHT);
+        List<VibrationEffectSegment> segments = new ArrayList<>(Arrays.asList(
+                new PrebakedSegment(EFFECT_CLICK, true, VibrationEffect.EFFECT_STRENGTH_LIGHT),
+                noFallback));
+
+        assertEquals(-1, mAdapter.adaptToVibrator(filtered, segments, -1));
+        assertEquals(2, segments.size());
+        assertEquals(DEFAULT_AMPLITUDE, ((StepSegment) segments.get(0)).getAmplitude(), 0);
+        assertEquals(noFallback, segments.get(1));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_REMOVE_HIDL_SUPPORT)
     public void testPrebakedUnsupportedWithFallbackFalse_keepsListUnchanged() {
         mFallbackEffects.put(EFFECT_THUD, VibrationEffect.createOneShot(10, 100));
         List<VibrationEffectSegment> segments = new ArrayList<>(Arrays.asList(

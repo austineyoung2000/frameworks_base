@@ -81,7 +81,7 @@ final class VibratorController implements HalVibrator {
             // Try to load VibratorInfo early.
             VibratorInfo.Builder vibratorInfoBuilder = new VibratorInfo.Builder(vibratorId);
             mVibratorInfoLoadSuccessful = mNativeWrapper.getInfo(vibratorInfoBuilder);
-            mVibratorInfo = vibratorInfoBuilder.build();
+            mVibratorInfo = Nx809jHapticsCompat.filterInfo(vibratorInfoBuilder.build());
             if (!mVibratorInfoLoadSuccessful) {
                 Slog.e(TAG, "Init failed to load some HAL info for vibrator " + vibratorId);
             }
@@ -110,7 +110,7 @@ final class VibratorController implements HalVibrator {
                 int vibratorId = mVibratorInfo.getId();
                 VibratorInfo.Builder vibratorInfoBuilder = new VibratorInfo.Builder(vibratorId);
                 mVibratorInfoLoadSuccessful = mNativeWrapper.getInfo(vibratorInfoBuilder);
-                mVibratorInfo = vibratorInfoBuilder.build();
+                mVibratorInfo = Nx809jHapticsCompat.filterInfo(vibratorInfoBuilder.build());
                 if (!mVibratorInfoLoadSuccessful) {
                     Slog.e(TAG, "Failed retry of HAL getInfo for vibrator " + vibratorId);
                 }
@@ -272,6 +272,9 @@ final class VibratorController implements HalVibrator {
 
     @Override
     public long on(long vibrationId, long stepId, PrebakedSegment prebaked) {
+        if (Nx809jHapticsCompat.skipsPrebakedEffect(prebaked.getEffectId())) {
+            return 0; // Unsupported: let the normal fallback path decide whether to vibrate.
+        }
         Trace.traceBegin(TRACE_TAG_VIBRATOR, "HalVibrator.onPrebaked");
         try {
             synchronized (mLock) {
