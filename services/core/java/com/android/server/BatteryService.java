@@ -779,6 +779,10 @@ public final class BatteryService extends SystemService {
         }
 
         synchronized (mLock) {
+            if (IS_NX809J) {
+                // Receipt time of the HAL inputs, including those saved for a shell reset.
+                mNx809jHalAt = now;
+            }
             if (!mUpdatesStopped) {
                 mHealthInfo = info;
                 // Process the new values.
@@ -1179,7 +1183,9 @@ public final class BatteryService extends SystemService {
 
     private static final boolean IS_NX809J = "NX809J".equalsIgnoreCase(Build.DEVICE);
     private Nx809jBatteryTelemetry mNx809jTelemetry = Nx809jBatteryTelemetry.unknown();
-    // Guard plug generation with mLock; never acquire the live lock from mLock.
+    // Guard HAL receipt time and plug generation with mLock. Never take the live lock
+    // while holding mLock.
+    private long mNx809jHalAt = -1;
     private long mNx809jPlugGeneration;
     private final Object mNx809jLiveLock = new Object();
     private long mNx809jLiveAt = -1;
@@ -1196,6 +1202,8 @@ public final class BatteryService extends SystemService {
     private Nx809jBatteryTelemetry sampleNx809jLiveTelemetry() {
         synchronized (mNx809jLiveLock) {
             final long generation;
+            final long halAt;
+            final long sampleAt;
             final int batteryMv;
             final int batteryUa;
             synchronized (mLock) {
@@ -1204,18 +1212,20 @@ public final class BatteryService extends SystemService {
                     return Nx809jBatteryTelemetry.unknown();
                 }
                 generation = mNx809jPlugGeneration;
-                batteryMv = mHealthInfo.batteryVoltageMillivolts;
-                batteryUa = mHealthInfo.batteryCurrentMicroamps;
+                sampleAt = SystemClock.elapsedRealtime();
                 if (mNx809jLiveAt >= 0 && mNx809jLiveGeneration == generation
-                        && SystemClock.elapsedRealtime() - mNx809jLiveAt < 2000) {
+                        && sampleAt - mNx809jLiveAt < 2000) {
                     return mNx809jLive;
                 }
+                halAt = mNx809jHalAt;
+                batteryMv = mHealthInfo.batteryVoltageMillivolts;
+                batteryUa = mHealthInfo.batteryCurrentMicroamps;
             }
             Nx809jBatteryTelemetry sample = Nx809jBatteryTelemetry.sample(true,
                     readUsbSupplyInt(USB_VOLTAGE_PATH), readUsbSupplyInt(USB_CURRENT_PATH),
                     batteryMv, batteryUa,
                     readUsbSupplyInt("/sys/class/qcom-battery/oem_charger_type"),
-                    readUsbSupplyInt("/sys/class/qcom-battery/soh"));
+                    readUsbSupplyInt("/sys/class/qcom-battery/soh"), halAt, sampleAt);
             synchronized (mLock) {
                 if (!nx809jCanSampleLocked() || generation != mNx809jPlugGeneration) {
                     mNx809jLiveAt = -1;
@@ -1234,6 +1244,7 @@ public final class BatteryService extends SystemService {
     private void publishNx809jTelemetry(Intent intent) {
         boolean wired = mHealthInfo.chargerAcOnline || mHealthInfo.chargerUsbOnline;
         boolean sampleUsb = mOemChargeInfoReady && wired;
+        long sampleAt = SystemClock.elapsedRealtime();
         int usbUv = sampleUsb ? readUsbSupplyInt(USB_VOLTAGE_PATH) : 0;
         int usbUa = sampleUsb ? readUsbSupplyInt(USB_CURRENT_PATH) : 0;
         int oemType = sampleUsb
@@ -1242,7 +1253,8 @@ public final class BatteryService extends SystemService {
                 ? readUsbSupplyInt("/sys/class/qcom-battery/soh") : -1;
         mNx809jTelemetry = Nx809jBatteryTelemetry.sample(
                 sampleUsb, usbUv, usbUa, mHealthInfo.batteryVoltageMillivolts,
-                mHealthInfo.batteryCurrentMicroamps, oemType, soh);
+                mHealthInfo.batteryCurrentMicroamps, oemType, soh,
+                mUpdatesStopped ? -1 : mNx809jHalAt, sampleAt);
         intent.putExtra(BatteryManager.EXTRA_NX809J_TELEMETRY, true);
         intent.putExtra(BatteryManager.EXTRA_NX809J_USB_VOLTAGE_UV, mNx809jTelemetry.usbUv);
         intent.putExtra(BatteryManager.EXTRA_NX809J_USB_CURRENT_UA, mNx809jTelemetry.usbUa);
@@ -2006,7 +2018,7 @@ public final class BatteryService extends SystemService {
                 pw.println("  Design capacity: " + mHealthInfo.batteryFullChargeDesignCapacityUah);
                 if (IS_NX809J) {
                     pw.println("  NX809J last broadcast telemetry (-1 = unknown): "
-                            + mNx809jTelemetry);
+                            + mNx809jTelemetry.describe(SystemClock.elapsedRealtime()));
                 }
             } else {
                 Shell shell = new Shell();
@@ -2162,7 +2174,7 @@ public final class BatteryService extends SystemService {
                 dumpInternal(fd, pw, args);
                 if (IS_NX809J && (args.length == 0 || "-a".equals(args[0]))) {
                     pw.println("  NX809J live telemetry (read-only): "
-                            + sampleNx809jLiveTelemetry());
+                            + sampleNx809jLiveTelemetry().describe(SystemClock.elapsedRealtime()));
                 }
             }
         }
