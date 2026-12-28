@@ -19,6 +19,7 @@ package com.android.server.soundtrigger_middleware;
 import android.annotation.NonNull;
 import android.hardware.soundtrigger.V2_0.ISoundTriggerHw;
 import android.os.HwBinder;
+import android.os.IBinder;
 import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.os.SystemProperties;
@@ -63,8 +64,29 @@ class DefaultHalFactory implements HalFactory {
                                 + "/default";
                 if (ServiceManager.isDeclared(aidlServiceName)) {
                     Slog.i(TAG, "Connecting to default soundtrigger3.ISoundTriggerHw");
-                    return new SoundTriggerHw3Compat(ServiceManager.waitForService(aidlServiceName),
-                            () -> {
+                    final IBinder binder;
+                    if ("NX809J".equals(SystemProperties.get("ro.product.device"))) {
+                        // A declared but absent QTI DSP must not block system_server forever.
+                        IBinder available = null;
+                        for (int i = 0; i < 50; i++) {
+                            available = ServiceManager.checkService(aidlServiceName);
+                            if (available != null) break;
+                            try {
+                                Thread.sleep(100);
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                                break;
+                            }
+                        }
+                        if (available == null) {
+                            throw new RuntimeException("NX809J: default SoundTrigger HAL "
+                                    + "declared but not registered; skipping module");
+                        }
+                        binder = available;
+                    } else {
+                        binder = ServiceManager.waitForService(aidlServiceName);
+                    }
+                    return new SoundTriggerHw3Compat(binder, () -> {
                                 // This property needs to be defined in an init.rc script and
                                 // trigger a HAL reboot.
                                 SystemProperties.set("sys.audio.restart.hal", "1");
