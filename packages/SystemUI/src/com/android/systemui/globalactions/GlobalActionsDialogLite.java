@@ -300,6 +300,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     @NonNull
     private final BroadcastSender mBroadcastSender;
     @NonNull
+    private final SystemUIDialog.Factory mEdlDialogFactory;
     private final ActionsDialogLiteDelegate.Factory mDelegateFactory;
     @NonNull
     private final Handler mHandler;
@@ -479,6 +480,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             @NonNull BroadcastSender broadcastSender,
             @ShadeDisplayAware @NonNull EmergencyAffordanceManager emergencyAffordanceManager,
             @ShadeDisplayAware @NonNull ScreenshotHelper screenshotHelper,
+            @NonNull SystemUIDialog.Factory edlDialogFactory,
             @NonNull ActionsDialogLiteDelegate.Factory delegateFactory) {
         mContext = context;
         mWindowManagerFuncs = windowManagerFuncs;
@@ -514,6 +516,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         mDisplayWindowPropertiesRepositoryLazy = displayWindowPropertiesRepository;
         mPowerManager = powerManager;
         mPackageManager = packageManager;
+        mEdlDialogFactory = edlDialogFactory;
         mDelegateFactory = delegateFactory;
         mTranslucentPowerMenu =
                 resources.getBoolean(
@@ -831,6 +834,9 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             } else if (RESTART_ACTION_KEY_RESTART_FASTBOOT.equals(actionKey)) {
                 addIfShouldShowAction(mRestartItems, fbAction);
             }
+        }
+        if (canRebootToEdl()) {
+            addIfShouldShowAction(mRestartItems, new RestartEdlAction());
         }
         for (int i = 0; i < actionTypes.size(); i++) {
             GlobalActionType actionType = actionTypes.get(i);
@@ -1391,6 +1397,61 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 com.android.systemui.res.R.string.global_action_restart_fastboot,
                 com.android.systemui.res.R.string.global_action_restart_fastboot_summary); }
         @Override String getReason() { return PowerManager.REBOOT_FASTBOOT; }
+    }
+
+    @VisibleForTesting
+    static boolean supportsEdl(String device, PackageManager pm) {
+        return "NX809J".equals(device)
+                && pm.hasSystemFeature("com.resurrectedremix.feature.nx809j_edl");
+    }
+
+    @VisibleForTesting
+    boolean canRebootToEdl() {
+        return supportsEdl(Build.DEVICE, mPackageManager)
+                && mDeviceProvisioned && !mKeyguardShowing
+                && mUserTracker.getUserId() == UserHandle.USER_SYSTEM
+                && mUserManager.isUserUnlocked(UserHandle.SYSTEM)
+                && mPowerManager.isInteractive()
+                && !mKeyguardStateController.isShowing()
+                && mKeyguardStateController.isUnlocked()
+                && !ActivityManager.isUserAMonkey()
+                && shouldShowRestartSubmenu();
+    }
+
+    @VisibleForTesting
+    final class RestartEdlAction extends SinglePressAction {
+        RestartEdlAction() {
+            super(com.android.systemui.res.R.drawable.ic_lock_restart_edl,
+                    com.android.systemui.res.R.string.global_action_restart_edl);
+        }
+
+        @Override public boolean showDuringKeyguard() { return false; }
+        @Override public boolean showBeforeProvisioning() { return false; }
+
+        @Override
+        public View create(Context context, View convertView, ViewGroup parent,
+                LayoutInflater inflater) {
+            return createRestartRow(this, context, parent, inflater,
+                    com.android.systemui.res.R.string.global_action_restart_edl_summary, false);
+        }
+
+        @Override
+        public void onPress() {
+            if (!canRebootToEdl()) return;
+
+            SystemUIDialog dialog = mEdlDialogFactory.create(mContext);
+            dialog.setTitle(com.android.systemui.res.R.string.global_action_restart_edl_title);
+            dialog.setMessage(com.android.systemui.res.R.string.global_action_restart_edl_message);
+            dialog.setNegativeButton(android.R.string.cancel, null);
+            dialog.setPositiveButton(com.android.systemui.res.R.string.global_action_restart_edl_confirm,
+                    (ignored, which) -> {
+                        // The keyguard or foreground user can change while the prompt is open.
+                        if (canRebootToEdl()) {
+                            mWindowManagerFuncs.reboot(false, "edl");
+                        }
+                    });
+            dialog.show();
+        }
     }
 
     private final class RestartDownloadAction extends RestartReasonAction {
