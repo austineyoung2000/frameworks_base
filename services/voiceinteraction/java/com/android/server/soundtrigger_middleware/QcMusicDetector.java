@@ -74,9 +74,9 @@ final class QcMusicDetector {
     /** What the detector gets to report by itself after a recording. */
     private static final long RECHECK_DELAY_MILLIS = 2_000;
 
-    /** Audio HAL deaths with a detector in use; this many and the timer listens until a reboot. */
-    private static final int MAX_HAL_DEATHS = 3;
+    /** Audio HAL deaths with a detector in use; the NX809J stops retrying after the first. */
     private static final AtomicInteger sHalDeaths = new AtomicInteger();
+    private final int mMaxHalDeaths;
 
     private final @NonNull Context mContext;
     private final @NonNull ISoundTriggerHal mHal;
@@ -116,12 +116,13 @@ final class QcMusicDetector {
     private final Runnable mRecheck = () -> listenAgain(true);
 
     QcMusicDetector(@NonNull Context context, @NonNull ISoundTriggerHal hal, @NonNull Object lock,
-            @NonNull Runnable onChange) {
+            @NonNull Runnable onChange, boolean nx809jDspPreferred) {
         mContext = context;
         mHal = hal;
         mLock = lock;
         mOnChange = onChange;
-        if (sHalDeaths.get() >= MAX_HAL_DEATHS) {
+        mMaxHalDeaths = Nx809jMusicPolicy.maxHalDeaths(nx809jDspPreferred);
+        if (sHalDeaths.get() >= mMaxHalDeaths) {
             mState = FAILED;
         }
     }
@@ -196,8 +197,8 @@ final class QcMusicDetector {
             mState = FAILED;
             mHeard = false;
             if (mHandler != null) {
-                if (sHalDeaths.incrementAndGet() == MAX_HAL_DEATHS) {
-                    Slog.w(TAG, "The audio HAL keeps dying, listening on the timer");
+                if (sHalDeaths.incrementAndGet() == mMaxHalDeaths) {
+                    Slog.w(TAG, "Music detector HAL death threshold reached; using timer until reboot");
                 }
                 mContext.unregisterReceiver(mSaverReceiver);
                 mHandler.getLooper().quitSafely();

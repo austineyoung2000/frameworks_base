@@ -34,6 +34,7 @@ import android.media.soundtrigger.RecognitionStatus;
 import android.media.soundtrigger.SoundModel;
 import android.media.soundtrigger.SoundModelType;
 import android.media.soundtrigger_middleware.RecognitionEventSys;
+import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -103,6 +104,7 @@ class SoftwareMusicHal implements ISoundTriggerHal {
 
     /** Null without a HAL, or the config_backgroundMusicRecognitionUsesQcAcd overlay. */
     private final @Nullable QcMusicDetector mDetector;
+    private final boolean mNx809jDspPreferred;
 
     private final Object mLock = new Object();
 
@@ -151,24 +153,36 @@ class SoftwareMusicHal implements ISoundTriggerHal {
     SoftwareMusicHal(@NonNull Context context, @NonNull ISoundTriggerHal delegate) {
         mContext = context;
         mDelegate = delegate;
-        mDetector = !(delegate instanceof NoSoundTriggerHal) && context.getResources().getBoolean(
-                        com.android.internal.R.bool.config_backgroundMusicRecognitionUsesQcAcd)
+        final boolean useQcAcd = context.getResources().getBoolean(
+                com.android.internal.R.bool.config_backgroundMusicRecognitionUsesQcAcd);
+        mNx809jDspPreferred = Nx809jMusicPolicy.isEnabled(Build.DEVICE, useQcAcd);
+        mDetector = !(delegate instanceof NoSoundTriggerHal) && useQcAcd
                 ? new QcMusicDetector(context, delegate, mLock, () -> {
                     synchronized (mLock) {
                         rescheduleAllLocked();
                     }
-                }) : null;
+                }, mNx809jDspPreferred) : null;
     }
 
     private static boolean isMusicModel(@Nullable SoundModel model) {
         return model != null && MUSIC_MODEL_VENDOR_UUID.equalsIgnoreCase(model.vendorUuid);
     }
 
-    private int pollIntervalMillis() {
+    private boolean isInteractive() {
+        final PowerManager pm = mContext.getSystemService(PowerManager.class);
+        return pm == null || pm.isInteractive();
+    }
+
+    private int pollIntervalMillis(boolean dsp) {
         final int base = Math.max(MIN_POLL_INTERVAL_MILLIS,
                 SystemProperties.getInt(POLL_INTERVAL_PROP, DEFAULT_POLL_INTERVAL_MILLIS));
-        final PowerManager pm = mContext.getSystemService(PowerManager.class);
-        return pm != null && !pm.isInteractive() ? base * SCREEN_OFF_INTERVAL_FACTOR : base;
+        final int interval = Nx809jMusicPolicy.pollInterval(mNx809jDspPreferred, dsp, base);
+        return isInteractive() ? interval : interval * SCREEN_OFF_INTERVAL_FACTOR;
+    }
+
+    private boolean allowsTrigger(boolean dsp) {
+        return !mNx809jDspPreferred || dsp
+                || Nx809jMusicPolicy.allowsTrigger(true, false, isInteractive());
     }
 
     private boolean isPowerSaving() {
@@ -237,6 +251,9 @@ class SoftwareMusicHal implements ISoundTriggerHal {
             if (model != null) {
                 model.started = false;
                 cancelLocked(model);
+                if (mNx809jDspPreferred) {
+                    syncDetectorLocked();
+                }
                 return;
             }
         }
@@ -274,12 +291,13 @@ class SoftwareMusicHal implements ISoundTriggerHal {
                 return;
             }
             // The DSP is the better judge of whether there's anything to hear.
-            if (dspGatedLocked() && !mDetector.heard()) {
+            final boolean dsp = dspGatedLocked();
+            if (!allowsTrigger(dsp) || (dsp && !mDetector.heard())) {
                 return;
             }
             if (mLastTriggerElapsed >= 0
                     && SystemClock.elapsedRealtime() - mLastTriggerElapsed
-                            < pollIntervalMillis()) {
+                            < pollIntervalMillis(dsp)) {
                 return;
             }
             cancelLocked(model);
@@ -322,10 +340,11 @@ class SoftwareMusicHal implements ISoundTriggerHal {
         }
         final boolean dsp = dspGatedLocked();
         // With the DSP listening, nothing needs a look until it hears music.
-        if (dsp && !mDetector.heard()) {
+        // NX809J never falls back to blind microphone polling while noninteractive.
+        if (!allowsTrigger(dsp) || (dsp && !mDetector.heard())) {
             return;
         }
-        final int interval = pollIntervalMillis();
+        final int interval = pollIntervalMillis(dsp);
         // A session that has never triggered has no cadence to hold yet, so it starts listening
         // now rather than sitting through a full interval before the first recognition.
         long delay = 0;
@@ -398,12 +417,23 @@ class SoftwareMusicHal implements ISoundTriggerHal {
         return mDetector != null && mDetector.alive();
     }
 
-    /** The detector listens while the gate is armed and the app has its model loaded. */
+    /** NX809J requires a started recognition, not just a loaded model, for DSP listening. */
     @GuardedBy("mLock")
     private void syncDetectorLocked() {
-        if (mDetector != null) {
-            mDetector.setWanted(mGateArmed && !mModels.isEmpty());
+        if (mDetector == null) {
+            return;
         }
+        boolean wanted = !mModels.isEmpty();
+        if (mNx809jDspPreferred) {
+            wanted = false;
+            for (Model model : mModels.values()) {
+                if (model.started) {
+                    wanted = true;
+                    break;
+                }
+            }
+        }
+        mDetector.setWanted(mGateArmed && wanted);
     }
 
     @GuardedBy("mLock")
@@ -436,8 +466,8 @@ class SoftwareMusicHal implements ISoundTriggerHal {
             }
             model.future = null;
             final boolean dsp = dspGatedLocked();
-            // The music stopped before the look came due.
-            if (dsp && !mDetector.heard()) {
+            // A cancelled timer may already be running, or the music may have stopped.
+            if (!allowsTrigger(dsp) || (dsp && !mDetector.heard())) {
                 return;
             }
             callback = model.callback;
@@ -515,14 +545,17 @@ class SoftwareMusicHal implements ISoundTriggerHal {
         mScreenReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
-                // Back on the screen-on cadence without sitting out a screen-off interval.
+                // Re-arm on screen-on; NX809J also cancels blind polling on screen-off.
                 synchronized (mLock) {
                     rescheduleAllLocked();
                 }
             }
         };
-        mContext.registerReceiver(mScreenReceiver, new IntentFilter(Intent.ACTION_SCREEN_ON),
-                Context.RECEIVER_NOT_EXPORTED);
+        final IntentFilter screenFilter = new IntentFilter(Intent.ACTION_SCREEN_ON);
+        if (mNx809jDspPreferred) {
+            screenFilter.addAction(Intent.ACTION_SCREEN_OFF);
+        }
+        mContext.registerReceiver(mScreenReceiver, screenFilter, Context.RECEIVER_NOT_EXPORTED);
     }
 
     @GuardedBy("mLock")
