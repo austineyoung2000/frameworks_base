@@ -299,8 +299,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     private final PowerManager mPowerManager;
     @NonNull
     private final BroadcastSender mBroadcastSender;
-    @NonNull
-    private final SystemUIDialog.Factory mEdlDialogFactory;
     private final ActionsDialogLiteDelegate.Factory mDelegateFactory;
     @NonNull
     private final Handler mHandler;
@@ -480,7 +478,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             @NonNull BroadcastSender broadcastSender,
             @ShadeDisplayAware @NonNull EmergencyAffordanceManager emergencyAffordanceManager,
             @ShadeDisplayAware @NonNull ScreenshotHelper screenshotHelper,
-            @NonNull SystemUIDialog.Factory edlDialogFactory,
             @NonNull ActionsDialogLiteDelegate.Factory delegateFactory) {
         mContext = context;
         mWindowManagerFuncs = windowManagerFuncs;
@@ -516,7 +513,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         mDisplayWindowPropertiesRepositoryLazy = displayWindowPropertiesRepository;
         mPowerManager = powerManager;
         mPackageManager = packageManager;
-        mEdlDialogFactory = edlDialogFactory;
         mDelegateFactory = delegateFactory;
         mTranslucentPowerMenu =
                 resources.getBoolean(
@@ -1437,20 +1433,10 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
         @Override
         public void onPress() {
-            if (!canRebootToEdl()) return;
-
-            SystemUIDialog dialog = mEdlDialogFactory.create(mContext);
-            dialog.setTitle(com.android.systemui.res.R.string.global_action_restart_edl_title);
-            dialog.setMessage(com.android.systemui.res.R.string.global_action_restart_edl_message);
-            dialog.setNegativeButton(android.R.string.cancel, null);
-            dialog.setPositiveButton(com.android.systemui.res.R.string.global_action_restart_edl_confirm,
-                    (ignored, which) -> {
-                        // The keyguard or foreground user can change while the prompt is open.
-                        if (canRebootToEdl()) {
-                            mWindowManagerFuncs.reboot(false, "edl");
-                        }
-                    });
-            dialog.show();
+            // Recheck in case the device locked or the foreground user changed.
+            if (canRebootToEdl()) {
+                mWindowManagerFuncs.reboot(false, "edl");
+            }
         }
     }
 

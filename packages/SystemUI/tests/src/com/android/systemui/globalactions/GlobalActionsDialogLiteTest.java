@@ -35,7 +35,6 @@ import static org.mockito.Mockito.when;
 import android.app.IActivityManager;
 import android.app.trust.TrustManager;
 import android.content.ComponentName;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -98,7 +97,6 @@ import com.android.systemui.statusbar.VibratorHelper;
 import com.android.systemui.statusbar.policy.ConfigurationController;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.statusbar.window.StatusBarWindowController;
-import com.android.systemui.statusbar.phone.SystemUIDialog;
 import com.android.systemui.statusbar.window.StatusBarWindowControllerStore;
 import com.android.systemui.telephony.TelephonyListenerManager;
 import com.android.systemui.user.domain.interactor.SelectedUserInteractor;
@@ -155,8 +153,6 @@ public class GlobalActionsDialogLiteTest extends SysuiTestCase {
     @Mock private UserLogoutInteractor mLogoutInteractor;
     @Mock private ControlsComponent mControlsComponent;
     @Mock private PowerManager mPowerManager;
-    @Mock private SystemUIDialog.Factory mEdlDialogFactory;
-    @Mock private SystemUIDialog mEdlDialog;
     @Mock private EmergencyAffordanceManager mEmergencyAffordanceManager;
     @Mock private ScreenshotHelper mScreenshotHelper;
 
@@ -661,28 +657,20 @@ public class GlobalActionsDialogLiteTest extends SysuiTestCase {
     }
 
     @Test
-    public void edl_requiresConfirmationAndRechecksEligibility() {
+    public void edl_rechecksEligibilityAndRebootsOnSinglePress() {
         GlobalActionsDialogLite menu = createGlobalActionsDialogLite();
         spyOn(menu);
-        doReturn(true).when(menu).canRebootToEdl();
-        when(mEdlDialogFactory.create(mContext)).thenReturn(mEdlDialog);
         GlobalActionsDialogLite.RestartEdlAction action = menu.new RestartEdlAction();
         assertThat(action.showDuringKeyguard()).isFalse();
         assertThat(action.showBeforeProvisioning()).isFalse();
-        action.onPress();
-        verify(mEdlDialog).show();
-        verify(mWindowManagerFuncs, never()).reboot(false, "edl");
-        ArgumentCaptor<DialogInterface.OnClickListener> confirm =
-                ArgumentCaptor.forClass(DialogInterface.OnClickListener.class);
-        verify(mEdlDialog).setPositiveButton(anyInt(), confirm.capture());
 
         doReturn(false).when(menu).canRebootToEdl();
-        confirm.getValue().onClick(mEdlDialog, DialogInterface.BUTTON_POSITIVE);
+        action.onPress();
         verify(mWindowManagerFuncs, never()).reboot(false, "edl");
 
         doReturn(true).when(menu).canRebootToEdl();
-        confirm.getValue().onClick(mEdlDialog, DialogInterface.BUTTON_POSITIVE);
-        verify(mWindowManagerFuncs).reboot(false, "edl");
+        action.onPress();
+        verify(mWindowManagerFuncs, times(1)).reboot(false, "edl");
     }
 
     @Test
@@ -1823,7 +1811,6 @@ public class GlobalActionsDialogLiteTest extends SysuiTestCase {
                 mBroadcastSender,
                 mEmergencyAffordanceManager,
                 mScreenshotHelper,
-                mEdlDialogFactory,
                 mDelegateFactory);
         globalActionsDialogLite.setZeroDialogPressDelayForTesting();
         return globalActionsDialogLite;
