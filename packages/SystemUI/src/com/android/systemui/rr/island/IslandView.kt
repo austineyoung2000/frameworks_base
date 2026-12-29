@@ -312,7 +312,9 @@ class IslandView @JvmOverloads constructor(
             resources.configuration.fontScale != fontScale
         if (rescaled) rescale()
         applyStyle()
-        if (rescaled) updateGeometry()
+        if (rescaled || com.android.internal.policy.Nx809jStatusBarGeometry.isDevice(context)) {
+            updateGeometry()
+        }
         update()
     }
 
@@ -667,12 +669,14 @@ class IslandView @JvmOverloads constructor(
         var lensY = 0f
         mode = IslandScene.MODE_CENTER
         var cutout: RectF? = null
-        val kind = IslandLens.hole(rootWindowInsets?.displayCutout, winX, winY, hole)
+        val kind = IslandLens.holeForDisplay(
+            context, rootWindowInsets?.displayCutout, winX, winY, hole)
         if (kind != IslandLens.NONE) {
             lensX = hole.centerX() - loc[0]
             lensY = hole.centerY() - loc[1]
             mode = IslandLens.mode(lensX, width.toFloat())
-            cutout = hole
+            cutout = if (kind == IslandLens.UDC) IslandLens.udcDrawableHole(
+                hole, loc[1].toFloat(), height.toFloat(), density, settings.lensScale) else hole
         }
         cutoutBottom = if (cutout != null) hole.bottom + winY else 0f
         renderer.pillScale = settings.pillScale
@@ -681,7 +685,7 @@ class IslandView @JvmOverloads constructor(
         val fit = IslandLens.fit(cutout, settings.pillScale,
             renderer.designPillHeight, renderer.dp(6f),
             thicknessScale = settings.thicknessScale,
-            edge = if (kind == IslandLens.HOLE) renderer.dp(1f) else 0f)
+            edge = if (kind == IslandLens.HOLE || kind == IslandLens.UDC) renderer.dp(1f) else 0f)
         renderer.spanHeight = fit.pillHeight
         renderer.pillHeight = fit.pillHeight
         renderer.holdLens(fit.lensR)
@@ -696,7 +700,14 @@ class IslandView @JvmOverloads constructor(
                 lensY = other[1] - loc[1] + side.height / 2f
             }
         }
-        val placed = IslandLens.place(lensY, height.toFloat(), settings.offsetY * density,
+        // Reserve the entire drawable ring when clamping the custom offset on the UDC.
+        // Native cutout behavior stays exactly as before.
+        val offset = if (kind == IslandLens.UDC && lensR > 0f) {
+            val ring = renderer.ringRadius(lensR) + renderer.ringStroke / 2f
+            (settings.offsetY * density).coerceIn(
+                min(0f, ring - lensY), max(0f, height - ring - lensY))
+        } else settings.offsetY * density
+        val placed = IslandLens.place(lensY, height.toFloat(), offset,
             renderer.pillHeight, lensR, lensDy, density)
         renderer.pillHeight = placed.pillHeight
         renderer.spanHeight = min(renderer.spanHeight, placed.pillHeight)

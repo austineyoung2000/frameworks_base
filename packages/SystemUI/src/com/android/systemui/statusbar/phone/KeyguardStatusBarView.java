@@ -45,12 +45,15 @@ import android.widget.TextView;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 
+import com.android.internal.policy.Nx809jStatusBarGeometry;
+import com.android.internal.policy.SystemBarUtils;
 import com.android.settingslib.Utils;
 import com.android.systemui.plugins.DarkIconDispatcher.DarkReceiver;
 import com.android.systemui.res.R;
 import com.android.systemui.rr.statusbar.DualRowLayout;
 import com.android.systemui.rr.statusbar.DualRowOptions;
 import com.android.systemui.rr.statusbar.NetworkIconContainer;
+import com.android.systemui.rr.statusbar.Nx809jStatusBarLayout;
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider;
 import com.android.systemui.statusbar.phone.SysuiDarkIconDispatcher.DarkChange;
 import com.android.systemui.statusbar.phone.ui.TintedIconManager;
@@ -194,6 +197,7 @@ public class KeyguardStatusBarView extends RelativeLayout {
         updateCarrierLabelMargin();
 
         updateKeyguardStatusBarHeight();
+        if (Nx809jStatusBarLayout.enabled(mContext)) updatePaddings();
     }
 
     void setDualRows(DualRowOptions dualRows) {
@@ -215,7 +219,9 @@ public class KeyguardStatusBarView extends RelativeLayout {
 
     private void updateKeyguardStatusBarHeight() {
         ViewGroup.LayoutParams lp = (ViewGroup.LayoutParams) getLayoutParams();
-        lp.height = getStatusBarHeaderHeightKeyguard(mContext);
+        lp.height = Nx809jStatusBarLayout.enabled(mContext)
+                ? SystemBarUtils.getStatusBarHeight(mContext)
+                : getStatusBarHeaderHeightKeyguard(mContext);
         setLayoutParams(lp);
     }
 
@@ -224,11 +230,14 @@ public class KeyguardStatusBarView extends RelativeLayout {
         int marginStart = calculateMargin(
                 getResources().getDimensionPixelSize(R.dimen.keyguard_carrier_text_margin),
                 mPadding.left);
-        lp.setMarginStart(marginStart);
+        lp.setMarginStart(Nx809jStatusBarLayout.enabled(mContext) ? 0 : marginStart);
         mCarrierLabel.setLayoutParams(lp);
     }
 
     private int convertToDip(int padding) {
+        if (Nx809jStatusBarLayout.enabled(mContext)) {
+            return Nx809jStatusBarLayout.extra(mContext, padding);
+        }
         return Math.round(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP,
                 padding,
@@ -261,7 +270,47 @@ public class KeyguardStatusBarView extends RelativeLayout {
                 R.dimen.rounded_corner_content_padding);
     }
 
+    private int nx809jRequestedTop() {
+        return getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top)
+                + mStatusBarExtraPaddingTop;
+    }
+
+    private int nx809jRowHeight() {
+        return Nx809jStatusBarLayout.rowHeight(mContext,
+                mDualRows.lockscreen(getResources().getConfiguration().orientation
+                        == Configuration.ORIENTATION_PORTRAIT));
+    }
+
     void updatePaddings() {
+        if (Nx809jStatusBarLayout.enabled(mContext)) {
+            final int top = Nx809jStatusBarLayout.topPadding(nx809jRequestedTop(),
+                    SystemBarUtils.getStatusBarHeight(mContext), getPaddingTop(), nx809jRowHeight());
+            final int start = Nx809jStatusBarLayout.innerPadding(mContext, getPaddingStart(),
+                    mStatusBarExtraPaddingStart);
+            final int end = Nx809jStatusBarLayout.innerPadding(mContext, getPaddingEnd(),
+                    mStatusBarExtraPaddingEnd);
+            final int cluster = Math.min(end, getResources().getDimensionPixelSize(
+                    R.dimen.signal_cluster_battery_padding));
+            final int inner = Math.min(end - cluster, getResources().getDimensionPixelSize(
+                    R.dimen.status_bar_icons_padding_end));
+            mStatusIconArea.setPaddingRelative(mStatusIconArea.getPaddingStart(), top,
+                    end - cluster - inner, mStatusIconArea.getPaddingBottom());
+            mCarrierLabel.setPaddingRelative(start, top, mCarrierLabel.getPaddingEnd(),
+                    mCarrierLabel.getPaddingBottom());
+            mSystemIcons.setPaddingRelative(mSystemIcons.getPaddingStart(),
+                    mSystemIcons.getPaddingTop(), inner, mSystemIcons.getPaddingBottom());
+            mStatusIconContainer.setPaddingRelative(mStatusIconContainer.getPaddingStart(),
+                    mStatusIconContainer.getPaddingTop(), cluster,
+                    mStatusIconContainer.getPaddingBottom());
+            mNetworkIcons.setPaddingRelative(mNetworkIcons.getPaddingStart(),
+                    mNetworkIcons.getPaddingTop(), cluster, mNetworkIcons.getPaddingBottom());
+            return;
+        }
+        if (Nx809jStatusBarGeometry.isDevice(mContext)) {
+            mNetworkIcons.setPaddingRelative(mNetworkIcons.getPaddingStart(),
+                    mNetworkIcons.getPaddingTop(), getResources().getDimensionPixelSize(
+                            R.dimen.signal_cluster_battery_padding), mNetworkIcons.getPaddingBottom());
+        }
         // mStatusIconArea
         mStatusIconArea.setPaddingRelative(
                 mStatusIconArea.getPaddingStart(),
@@ -333,7 +382,7 @@ public class KeyguardStatusBarView extends RelativeLayout {
     WindowInsets updateWindowInsets(
             WindowInsets insets,
             StatusBarContentInsetsProvider insetsProvider) {
-        if (!Objects.equals(mPreviousInsets, insets)) {
+        if (!Objects.equals(mPreviousInsets, insets) || Nx809jStatusBarLayout.enabled(mContext)) {
             mLayoutState = LAYOUT_NONE;
             if (updateLayoutConsideringCutout(insetsProvider)) {
                 requestLayout();
@@ -363,9 +412,27 @@ public class KeyguardStatusBarView extends RelativeLayout {
         }
     }
 
+    void refreshNx809jInsets(StatusBarContentInsetsProvider insetsProvider) {
+        if (Nx809jStatusBarGeometry.isDevice(mContext)) {
+            updateKeyguardStatusBarHeight();
+            updatePadding(insetsProvider);
+            updateCarrierLabelMargin();
+            requestLayout();
+        }
+    }
+
     private void updatePadding(StatusBarContentInsetsProvider insetsProvider) {
         final int waterfallTop =
                 mDisplayCutout == null ? 0 : mDisplayCutout.getWaterfallInsets().top;
+        if (Nx809jStatusBarLayout.enabled(mContext)) {
+            mPadding = Nx809jStatusBarLayout.safeInsets(this,
+                    insetsProvider.getStatusBarLayoutInsetsForCurrentRotation(),
+                    SystemBarUtils.getStatusBarHeight(mContext), nx809jRowHeight(),
+                    nx809jRequestedTop());
+            setPadding(mPadding.left, waterfallTop + mPadding.top, mPadding.right, 0);
+            updatePaddings();
+            return;
+        }
         mPadding = insetsProvider.getStatusBarContentInsetsForCurrentRotation();
 
         // consider privacy dot space

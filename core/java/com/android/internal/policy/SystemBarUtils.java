@@ -19,6 +19,7 @@ package com.android.internal.policy;
 import android.annotation.DimenRes;
 import android.annotation.NonNull;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Insets;
 import android.view.Display;
@@ -38,14 +39,24 @@ public final class SystemBarUtils {
      * Gets the status bar height.
      */
     public static int getStatusBarHeight(Context context) {
-        return getStatusBarHeight(context.getResources(), context.getDisplay().getCutout());
+        return getStatusBarHeight(context.getResources(), context.getDisplay().getCutout(),
+                context.getDisplayId() == Display.DEFAULT_DISPLAY);
     }
 
     /**
      * Gets the status bar height with a specific display cutout.
      */
     public static int getStatusBarHeight(Resources res, DisplayCutout cutout) {
-        final int defaultSize = res.getDimensionPixelSize(R.dimen.status_bar_height_default);
+        return getStatusBarHeight(res, cutout, true);
+    }
+
+    private static int getStatusBarHeight(Resources res, DisplayCutout cutout,
+            boolean allowStockGeometry) {
+        final int stockHeight = allowStockGeometry
+                && res.getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT
+                ? Nx809jStatusBarGeometry.height(res) : 0;
+        final int defaultSize = stockHeight > 0 ? stockHeight
+                : res.getDimensionPixelSize(R.dimen.status_bar_height_default);
         final int safeInsetTop = cutout == null ? 0 : cutout.getSafeInsetTop();
         final int waterfallInsetTop = cutout == null ? 0 : cutout.getWaterfallInsets().top;
         // The status bar height should be:
@@ -77,8 +88,11 @@ public final class SystemBarUtils {
             insets = Insets.of(rotated.getSafeInsets());
             waterfallInsets = rotated.getWaterfallInsets();
         }
-        final int defaultSize =
-                context.getResources().getDimensionPixelSize(R.dimen.status_bar_height_default);
+        final int stockHeight = Nx809jStatusBarGeometry.isDevice(context)
+                && (targetRot == Surface.ROTATION_0 || targetRot == Surface.ROTATION_180)
+                ? Nx809jStatusBarGeometry.height(context.getResources()) : 0;
+        final int defaultSize = stockHeight > 0 ? stockHeight
+                : context.getResources().getDimensionPixelSize(R.dimen.status_bar_height_default);
         // The status bar height should be:
         // Max(top cutout size, (status bar default height + waterfall top size))
         return Math.max(insets.top, defaultSize + waterfallInsets.top);

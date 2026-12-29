@@ -26,6 +26,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import androidx.annotation.VisibleForTesting
+import com.android.internal.policy.Nx809jStatusBarGeometry
 import com.android.systemui.Gefingerpoken
 import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
 import com.android.systemui.plugins.DarkIconDispatcher
@@ -45,6 +46,7 @@ import com.android.systemui.statusbar.core.StatusBarEventForwardingModernization
 import com.android.systemui.statusbar.data.repository.StatusBarConfigurationController
 import com.android.systemui.statusbar.gesture.StatusBarLongPressGestureDetector
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider
+import com.android.systemui.statusbar.layout.StatusBarContentInsetsChangedListener
 import com.android.systemui.statusbar.policy.BatteryController
 import com.android.systemui.statusbar.policy.Clock
 import com.android.systemui.statusbar.policy.ConfigurationController
@@ -107,6 +109,11 @@ private constructor(
     private var extraStartDp = 0
     private var extraTopDp = 0
     private var extraEndDp = 0
+    private val nx809jInsetsListener = object : StatusBarContentInsetsChangedListener {
+        override fun onStatusBarContentInsetsChanged() {
+            mView.refreshNx809jInsets()
+        }
+    }
 
     // Creates a [View.OnTouchListener] that only handles mouse click events.
     private fun createMouseClickListener(onClick: () -> Unit): View.OnTouchListener =
@@ -214,6 +221,10 @@ private constructor(
         }
         progressProvider?.setReadyToHandleTransition(true)
         configurationController.addCallback(configurationListener)
+        if (Nx809jStatusBarGeometry.isDevice(mView.context)) {
+            statusBarContentInsetsProvider.addCallback(nx809jInsetsListener)
+            mView.refreshNx809jInsets()
+        }
 
         tunerService.addTunable(this, STATUSBAR_EXTRA_PADDING_START)
         tunerService.addTunable(this, STATUSBAR_EXTRA_PADDING_TOP)
@@ -298,6 +309,9 @@ private constructor(
         endSideContainer.setOnHoverListener(null)
         progressProvider?.setReadyToHandleTransition(false)
         configurationController.removeCallback(configurationListener)
+        if (Nx809jStatusBarGeometry.isDevice(mView.context)) {
+            statusBarContentInsetsProvider.removeCallback(nx809jInsetsListener)
+        }
     }
 
     init {
@@ -311,7 +325,13 @@ private constructor(
         )
         statusBarContentInsetsProvider?.let {
             mView.setHasCornerCutoutFetcher { it.currentRotationHasCornerCutout() }
-            mView.setInsetsFetcher { it.getStatusBarContentInsetsForCurrentRotation() }
+            mView.setInsetsFetcher {
+                if (Nx809jStatusBarGeometry.isPortrait(mView.context)) {
+                    it.getStatusBarLayoutInsetsForCurrentRotation()
+                } else {
+                    it.getStatusBarContentInsetsForCurrentRotation()
+                }
+            }
         }
         mView.init(userChipViewModel)
     }

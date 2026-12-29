@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.Region
 import android.provider.Settings
 import android.view.DisplayCutout
+import com.android.internal.policy.Nx809jStatusBarGeometry
 import com.android.internal.policy.SystemBarUtils
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -30,6 +31,7 @@ object IslandLens {
     const val NONE = 0
     const val HOLE = 1
     const val GUESS = 2
+    const val UDC = 3
     const val OFFSET_MIN = -12
     const val OFFSET_MAX = 12
 
@@ -52,6 +54,32 @@ object IslandLens {
             }
         }
         return if (roundTopBox(out, winY)) GUESS else HOLE
+    }
+
+    /** Real cutouts always win; only the opted-in NX809J display has a UDC fallback. */
+    fun holeForDisplay(context: Context, cutout: DisplayCutout?, winX: Int, winY: Int,
+        out: RectF): Int {
+        val real = hole(cutout, winX, winY, out)
+        if (real != NONE) return real
+        if (!Nx809jStatusBarGeometry.cameraBounds(context, out)) return NONE
+        out.offset(-winX.toFloat(), -winY.toFloat())
+        return UDC
+    }
+
+    /**
+     * The stock fake-notch mask reaches below the 33dp window. The UDC has no physical
+     * hole, so keep its center while using a smaller drawable radius inside the bar.
+     * Leave room for the Island's ring margin and stroke, including custom ring scaling.
+     */
+    fun udcDrawableHole(hole: RectF, localTop: Float, height: Float, density: Float,
+        lensScale: Float): RectF {
+        val x = hole.centerX()
+        val y = hole.centerY()
+        val localY = y - localTop
+        val room = min(localY, height - localY)
+        val radius = min(radius(hole), (room - 4f * density - 1f) / max(1f, lensScale))
+            .coerceAtLeast(0f)
+        return RectF(x - radius, y - radius, x + radius, y + radius)
     }
 
     /**
@@ -140,9 +168,11 @@ object IslandLens {
         val cutout = context.display?.cutout
         val bar = SystemBarUtils.getStatusBarHeight(res, cutout).toFloat()
         val hole = RectF()
-        val has = hole(cutout, 0, 0, hole) != NONE
+        val kind = holeForDisplay(context, cutout, 0, 0, hole)
+        val has = kind != NONE
+        val drawable = if (kind == UDC) udcDrawableHole(hole, 0f, bar, density, 1f) else hole
         val p = place(if (has) hole.centerY() else (bar + contentTop(context)) / 2f, bar, 0f, 0f,
-            if (has) radius(hole) else 0f, if (has) rise(hole) else 0f, density)
+            if (has) radius(drawable) else 0f, if (has) rise(drawable) else 0f, density)
         return intArrayOf(max(OFFSET_MIN, ceil(p.low / density).toInt()),
             min(OFFSET_MAX, floor(p.high / density).toInt()))
     }

@@ -41,6 +41,7 @@ import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
 
+import com.android.internal.policy.Nx809jStatusBarGeometry;
 import com.android.internal.policy.SystemBarUtils;
 import com.android.systemui.Gefingerpoken;
 import com.android.systemui.plugins.DarkIconDispatcher;
@@ -49,6 +50,7 @@ import com.android.systemui.rr.statusbar.BatteryLineView;
 import com.android.systemui.rr.statusbar.DualRowLayout;
 import com.android.systemui.rr.statusbar.DualRowOptions;
 import com.android.systemui.rr.statusbar.NetworkIconContainer;
+import com.android.systemui.rr.statusbar.Nx809jStatusBarLayout;
 import com.android.systemui.statusbar.LineageStatusBarItemHolder;
 import com.android.systemui.statusbar.gesture.StatusBarLongPressGestureDetector;
 import com.android.systemui.statusbar.phone.userswitcher.StatusBarUserSwitcherContainer;
@@ -88,6 +90,9 @@ public class PhoneStatusBarView extends FrameLayout {
     private int mStatusBarPaddingStart = 0;
     private int mStatusBarPaddingTop = 0;
     private int mStatusBarPaddingEnd = 0;
+    private int mNx809jStartDp;
+    private int mNx809jTopDp;
+    private int mNx809jEndDp;
 
     private DualRowLayout mStartRows;
     private DualRowLayout mEndRows;
@@ -225,6 +230,14 @@ public class PhoneStatusBarView extends FrameLayout {
 
 
     void setExtraStatusBarPaddingDp(int startDp, int topDp, int endDp) {
+        if (Nx809jStatusBarGeometry.isDevice(mContext)) {
+            mNx809jStartDp = startDp;
+            mNx809jTopDp = topDp;
+            mNx809jEndDp = endDp;
+            updateResources();
+            requestLayout();
+            return;
+        }
         int startPx = convertToDip(startDp);
         int topPx = convertToDip(topDp);
         int endPx = convertToDip(endDp);
@@ -250,6 +263,7 @@ public class PhoneStatusBarView extends FrameLayout {
     void setDualRows(DualRowOptions dualRows) {
         mDualRows = dualRows;
         updateSystemIconsContainerHeight();
+        refreshNx809jInsets();
     }
 
     private int convertToDip(int padding) {
@@ -374,10 +388,22 @@ public class PhoneStatusBarView extends FrameLayout {
     }
 
     public void updateResources() {
+        if (Nx809jStatusBarGeometry.isDevice(mContext)) {
+            final boolean stock = Nx809jStatusBarLayout.enabled(mContext);
+            mStatusBarPaddingStart = stock ? Nx809jStatusBarLayout.extra(mContext, mNx809jStartDp)
+                    : convertToDip(mNx809jStartDp);
+            mStatusBarPaddingTop = stock ? Nx809jStatusBarLayout.extra(mContext, mNx809jTopDp)
+                    : convertToDip(mNx809jTopDp);
+            mStatusBarPaddingEnd = stock ? Nx809jStatusBarLayout.extra(mContext, mNx809jEndDp)
+                    : convertToDip(mNx809jEndDp);
+        }
         mCutoutSideNudge = getResources().getDimensionPixelSize(
                 R.dimen.display_cutout_margin_consumption);
 
         updateStatusBarHeight();
+        if (Nx809jStatusBarGeometry.isDevice(mContext) && mInsetsFetcher != null) {
+            updateSafeInsets();
+        }
     }
 
     private void updateStatusBarHeight() {
@@ -434,8 +460,10 @@ public class PhoneStatusBarView extends FrameLayout {
     }
 
     private boolean rowsFit() {
-        return mStatusBarHeight - mStatusBarPaddingTop
-                - getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top)
+        final int top = Nx809jStatusBarLayout.enabled(mContext) ? nx809jTopPadding()
+                : mStatusBarPaddingTop
+                        + getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top);
+        return mStatusBarHeight - top
                 >= 2 * getResources().getDimensionPixelSize(
                         com.android.internal.R.dimen.status_bar_system_icon_size);
     }
@@ -467,7 +495,39 @@ public class PhoneStatusBarView extends FrameLayout {
                 && mContext.getDisplayId() == Display.DEFAULT_DISPLAY;
     }
 
+    private int nx809jRowHeight() {
+        final boolean portrait = getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_PORTRAIT;
+        return Nx809jStatusBarLayout.rowHeight(mContext,
+                mDualRows.left(portrait) || mDualRows.right(portrait));
+    }
+
+    private int nx809jRequestedTop() {
+        return getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top)
+                + mStatusBarPaddingTop;
+    }
+
+    private int nx809jTopPadding() {
+        return Nx809jStatusBarLayout.topPadding(nx809jRequestedTop(), mStatusBarHeight,
+                getPaddingTop(), nx809jRowHeight());
+    }
+
+    private void setNx809jIconClusterPadding(int padding) {
+        for (int id : new int[] { R.id.statusIcons, R.id.statusIconsNetwork }) {
+            final View cluster = findViewById(id);
+            if (cluster != null) {
+                cluster.setPaddingRelative(cluster.getPaddingStart(), cluster.getPaddingTop(),
+                        padding, cluster.getPaddingBottom());
+            }
+        }
+    }
+
     private void updatePaddings() {
+        if (Nx809jStatusBarGeometry.isDevice(mContext)
+                && !Nx809jStatusBarLayout.enabled(mContext)) {
+            setNx809jIconClusterPadding(getResources().getDimensionPixelSize(
+                    R.dimen.signal_cluster_battery_padding));
+        }
         int startPadding = getResources().getDimensionPixelSize(
                 R.dimen.status_bar_padding_start) + mStatusBarPaddingStart;
         int endPadding = getResources().getDimensionPixelSize(
@@ -475,7 +535,17 @@ public class PhoneStatusBarView extends FrameLayout {
         int iconsEndPadding = getResources().getDimensionPixelSize(
                 R.dimen.status_bar_icons_padding_end);
 
-        if (usesPhysicalEdgePadding()) {
+        if (Nx809jStatusBarLayout.enabled(mContext)) {
+            startPadding = Nx809jStatusBarLayout.innerPadding(mContext, getPaddingStart(),
+                    mStatusBarPaddingStart);
+            final int availableEndPadding = Nx809jStatusBarLayout.innerPadding(mContext,
+                    getPaddingEnd(), mStatusBarPaddingEnd);
+            final int clusterPadding = Math.min(availableEndPadding,
+                    getResources().getDimensionPixelSize(R.dimen.signal_cluster_battery_padding));
+            iconsEndPadding = Math.min(iconsEndPadding, availableEndPadding - clusterPadding);
+            endPadding = availableEndPadding - iconsEndPadding - clusterPadding;
+            setNx809jIconClusterPadding(clusterPadding);
+        } else if (usesPhysicalEdgePadding()) {
             // The root already spans the screen and reserves the privacy dot, rounded corners
             // and display cutout through its safe content insets. Never move children into that
             // reserved area with negative padding: it can clip the last battery glyph even
@@ -496,7 +566,7 @@ public class PhoneStatusBarView extends FrameLayout {
 
         findViewById(R.id.status_bar_contents).setPaddingRelative(
                 startPadding,
-                getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top) + mStatusBarPaddingTop,
+                Nx809jStatusBarLayout.enabled(mContext) ? nx809jTopPadding() : nx809jRequestedTop(),
                 endPadding,
                 0);
 
@@ -548,6 +618,13 @@ public class PhoneStatusBarView extends FrameLayout {
         lp.height = bounds.height();
     }
 
+    void refreshNx809jInsets() {
+        if (Nx809jStatusBarGeometry.isDevice(mContext) && mInsetsFetcher != null) {
+            updateSafeInsets();
+            requestLayout();
+        }
+    }
+
     private void updateSafeInsets() {
         if (mInsetsFetcher == null) {
             Log.e(TAG, "mInsetsFetcher unexpectedly null");
@@ -555,6 +632,10 @@ public class PhoneStatusBarView extends FrameLayout {
         }
 
         Insets insets = mInsetsFetcher.fetchInsets();
+        if (Nx809jStatusBarLayout.enabled(mContext)) {
+            insets = Nx809jStatusBarLayout.safeInsets(this, insets, mStatusBarHeight,
+                    nx809jRowHeight(), nx809jRequestedTop());
+        }
         setPadding(
                 insets.left,
                 insets.top,
@@ -563,7 +644,7 @@ public class PhoneStatusBarView extends FrameLayout {
 
         // The physical-edge target depends on the newly calculated insets (rotation, cutout,
         // privacy dot). Reconcile it immediately instead of leaving stale child padding.
-        if (usesPhysicalEdgePadding()) {
+        if (usesPhysicalEdgePadding() || Nx809jStatusBarLayout.enabled(mContext)) {
             updatePaddings();
         }
 

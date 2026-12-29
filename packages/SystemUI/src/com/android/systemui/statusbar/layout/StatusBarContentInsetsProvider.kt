@@ -22,6 +22,8 @@ import android.content.res.Resources
 import android.graphics.Insets
 import android.graphics.Point
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
 import android.util.LruCache
 import android.util.Pair
 import android.view.Display.DEFAULT_DISPLAY
@@ -29,6 +31,7 @@ import android.view.DisplayCutout
 import android.view.Surface
 import androidx.annotation.VisibleForTesting
 import com.android.app.tracing.traceSection
+import com.android.internal.policy.Nx809jStatusBarGeometry
 import com.android.internal.policy.SystemBarUtils
 import com.android.systemui.BottomMarginCommand
 import com.android.systemui.Dumpable
@@ -40,6 +43,8 @@ import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAw
 import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAwareStatusBar
 import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.PerDisplaySingleton
 import com.android.systemui.dump.DumpManager
+import com.android.systemui.privacy.PrivacyItem
+import com.android.systemui.privacy.PrivacyItemController
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.commandline.CommandRegistry
 import com.android.systemui.statusbar.data.repository.StatusBarConfigurationController
@@ -120,6 +125,10 @@ interface StatusBarContentInsetsProvider :
      */
     fun getStatusBarContentInsetsForCurrentRotation(): Insets
 
+    /** Icon layout may reclaim idle privacy space on explicitly opted-in devices. */
+    fun getStatusBarLayoutInsetsForCurrentRotation(): Insets =
+        getStatusBarContentInsetsForCurrentRotation()
+
     /**
      * Calculates the area of the status bar contents invariant of the current device rotation, in
      * the target rotation's coordinates
@@ -146,6 +155,7 @@ constructor(
     val commandRegistry: CommandRegistry,
     @DisplayAware val sysUICutoutProvider: SysUICutoutProvider,
     @DisplayAware val displayId: Int,
+    private val privacyItemController: PrivacyItemController? = null,
 ) :
     StatusBarContentInsetsProvider,
     ConfigurationController.ConfigurationListener,
@@ -161,12 +171,38 @@ constructor(
             context.resources.getBoolean(R.bool.config_enablePrivacyDot)
         }
 
+    // Keep the original privacy/chip geometry in the normal cache. Only the icon layout
+    // can use the idle variant. Until the first privacy callback, fail closed.
+    private var reserveNx809jPrivacySpace = true
+    private val privacyHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val releasePrivacySpace = Runnable {
+        reserveNx809jPrivacySpace = false
+        notifyInsetsChanged()
+    }
+    private val privacyCallback = object : PrivacyItemController.Callback {
+        override fun onPrivacyItemsChanged(privacyItems: List<PrivacyItem>) {
+            privacyHandler.removeCallbacks(releasePrivacySpace)
+            if (privacyItems.isNotEmpty()) {
+                if (!reserveNx809jPrivacySpace) {
+                    reserveNx809jPrivacySpace = true
+                    notifyInsetsChanged()
+                }
+            } else {
+                // The indicator can still be animating away after the last item disappears.
+                privacyHandler.postDelayed(releasePrivacySpace, 1000L)
+            }
+        }
+    }
+
     private val nameSuffix = if (displayId == DEFAULT_DISPLAY) "" else displayId.toString()
     private val dumpableName = TAG + nameSuffix
     private val commandName = StatusBarInsetsCommand.NAME + nameSuffix
 
     override fun start() {
         configurationController.addCallback(this)
+        if (Nx809jStatusBarGeometry.isDevice(context)) {
+            privacyItemController?.addCallback(privacyCallback)
+        }
         dumpManager.registerNormalDumpable(dumpableName, this)
         commandRegistry.registerCommand(commandName) {
             StatusBarInsetsCommand(
@@ -184,6 +220,11 @@ constructor(
 
     override fun stop() {
         configurationController.removeCallback(this)
+        if (Nx809jStatusBarGeometry.isDevice(context)) {
+            privacyItemController?.removeCallback(privacyCallback)
+            privacyHandler.removeCallbacks(releasePrivacySpace)
+            reserveNx809jPrivacySpace = true
+        }
         dumpManager.unregisterDumpable(dumpableName)
         commandRegistry.unregisterCommand(commandName)
     }
@@ -276,6 +317,29 @@ constructor(
         return getStatusBarContentInsetsForRotation(getExactRotation(context))
     }
 
+    override fun getStatusBarLayoutInsetsForCurrentRotation(): Insets {
+        if (!Nx809jStatusBarGeometry.isPortrait(context)) {
+            return getStatusBarContentInsetsForCurrentRotation()
+        }
+        if (reserveNx809jPrivacySpace) {
+            val base = getStatusBarContentInsetsForCurrentRotation()
+            // The privacy dot remains anchored to the original insets. Keep a small gap
+            // between the last status icon and that dot, even at maximum negative padding.
+            val gap = if (isPrivacyDotEnabled)
+                (2 * context.resources.displayMetrics.density + 0.5f).toInt() else 0
+            return if (configurationController.isLayoutRtl)
+                Insets.of(base.left + gap, base.top, base.right, base.bottom)
+            else Insets.of(base.left, base.top, base.right + gap, base.bottom)
+        }
+        val rotation = getExactRotation(context)
+        val area = getCalculatedAreaForRotation(
+            sysUICutoutProvider.cutoutInfoForCurrentDisplayAndRotation(), rotation,
+            getResourcesForRotation(rotation, context), reservePrivacyDot = false,
+        )
+        val width = context.resources.configuration.windowConfiguration.maxBounds.width()
+        return Insets.of(area.left, area.top, width - area.right, 0)
+    }
+
     override fun getStatusBarContentAreaForRotation(@Rotation rotation: Int): Rect {
         val sysUICutout = sysUICutoutProvider.cutoutInfoForCurrentDisplayAndRotation()
         val displayCutout = sysUICutout?.cutout
@@ -309,11 +373,16 @@ constructor(
         sysUICutout: SysUICutoutInformation?,
         @Rotation targetRotation: Int,
         rotatedResources: Resources,
+        reservePrivacyDot: Boolean = true,
     ): Rect {
         val currentRotation = getExactRotation(context)
 
         val roundedCornerPadding =
-            if (displayId == DEFAULT_DISPLAY) {
+            if (!reservePrivacyDot) {
+                // The NX809J layout views calculate the physical corner from WindowInsets.
+                // They fall back to the original resource when the corner is not reported.
+                0
+            } else if (displayId == DEFAULT_DISPLAY) {
                 rotatedResources.getDimensionPixelSize(R.dimen.rounded_corner_content_padding)
             } else {
                 // Currently the padding is hardcoded for each device default display, and there is
@@ -327,11 +396,11 @@ constructor(
                 )
             }
         val minDotPadding =
-            if (isPrivacyDotEnabled)
+            if (isPrivacyDotEnabled && reservePrivacyDot)
                 rotatedResources.getDimensionPixelSize(R.dimen.ongoing_appops_dot_min_padding)
             else 0
         val dotWidth =
-            if (isPrivacyDotEnabled)
+            if (isPrivacyDotEnabled && reservePrivacyDot)
                 rotatedResources.getDimensionPixelSize(R.dimen.ongoing_appops_dot_diameter)
             else 0
 

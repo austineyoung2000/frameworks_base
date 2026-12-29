@@ -79,6 +79,8 @@ import com.android.systemui.statusbar.disableflags.DisableStateTracker;
 import com.android.systemui.statusbar.events.SystemStatusAnimationCallback;
 import com.android.systemui.statusbar.events.SystemStatusAnimationScheduler;
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider;
+import com.android.systemui.statusbar.layout.StatusBarContentInsetsChangedListener;
+import com.android.internal.policy.Nx809jStatusBarGeometry;
 import com.android.systemui.statusbar.notification.AnimatableProperty;
 import com.android.systemui.statusbar.notification.stack.AnimationProperties;
 import com.android.systemui.statusbar.notification.stack.StackStateAnimator;
@@ -209,6 +211,9 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
                     mAnimationScheduler.addCallback(mAnimationCallback);
                 }
             };
+
+    private final StatusBarContentInsetsChangedListener mNx809jInsetsListener =
+            () -> mView.refreshNx809jInsets(insetsProvider());
 
     private final SystemStatusAnimationCallback mAnimationCallback =
             new SystemStatusAnimationCallback() {
@@ -525,6 +530,10 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
         mSystemIconsContainer.setOnHoverListener(hoverListener);
         mView.setOnApplyWindowInsetsListener(
                 (view, windowInsets) -> mView.updateWindowInsets(windowInsets, insetsProvider()));
+        if (Nx809jStatusBarGeometry.isDevice(mContext)) {
+            insetsProvider().addCallback(mNx809jInsetsListener);
+            mView.refreshNx809jInsets(insetsProvider());
+        }
         mSecureSettings.registerContentObserverForUserAsync(
                 Settings.Secure.STATUS_BAR_SHOW_VIBRATE_ICON,
                 false,
@@ -587,6 +596,9 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
     protected void onViewDetached() {
         mSystemIconsContainer.setOnHoverListener(null);
         mConfigurationController.removeCallback(mConfigurationListener);
+        if (Nx809jStatusBarGeometry.isDevice(mContext)) {
+            insetsProvider().removeCallback(mNx809jInsetsListener);
+        }
         if (mAnimationScheduler != null) {
             mAnimationScheduler.removeCallback(mAnimationCallback);
         }
@@ -613,6 +625,9 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
     public void onTuningChanged(String key, String newValue) {
         if (mDualRows.set(key, newValue)) {
             mView.setDualRows(mDualRows);
+            if (Nx809jStatusBarGeometry.isDevice(mContext)) {
+                mView.refreshNx809jInsets(insetsProvider());
+            }
             return;
         }
         switch (key) {
@@ -620,6 +635,9 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
             case STATUSBAR_EXTRA_PADDING_TOP:
             case STATUSBAR_EXTRA_PADDING_END:
                 mView.loadDimens();
+                if (Nx809jStatusBarGeometry.isDevice(mContext)) {
+                    mView.refreshNx809jInsets(insetsProvider());
+                }
                 mView.updatePaddings();
                 break;
             default:

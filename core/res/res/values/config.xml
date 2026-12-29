@@ -8104,6 +8104,9 @@
     <bool name="config_disable_video_capability_when_wfc_off">false</bool>
     <bool name="config_nx809jGuardedResolution">false</bool>
 
+    <!-- Opt-in stock NX809J portrait geometry. All other devices retain their own resources. -->
+    <bool name="config_nx809jStockStatusBar">false</bool>
+
     <!-- Opt-in for NX809J donor vibrator HALs missing the predefined effect node. -->
     <bool name="config_nx809jTimedHaptics">false</bool>
 </resources>
