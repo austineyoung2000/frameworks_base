@@ -12,6 +12,12 @@ final class Nx809jBatteryTelemetry {
     final long batteryProxyUw;
     final int oemType;
     final int sohRaw;
+    // Signed battery-side arithmetic, not adapter power or a calibrated pack reading.
+    static final long UNKNOWN_SIGNED_POWER = Long.MIN_VALUE;
+    private final long liveBatteryUw;
+    private final int liveBatteryUv;
+    private final int liveBatteryUa;
+    private final int capacityRetentionBasisPoints;
 
     // For dumpsys only. Keep the inputs with their sample, even on a live cache hit.
     private final int rawUsbUv;
@@ -28,7 +34,9 @@ final class Nx809jBatteryTelemetry {
     }
 
     private Nx809jBatteryTelemetry(boolean wired, int usbUv, int usbUa,
-            int batteryMv, int batteryUa, int oemType, int soh, long halAtMs, long sampleAtMs) {
+            int batteryMv, int batteryUa, int oemType, int soh, long halAtMs, long sampleAtMs,
+            int liveBatteryUv, int liveBatteryUa, int fullUah, int designUah,
+            boolean liveRead) {
         this.halAtMs = halAtMs;
         this.sampleAtMs = sampleAtMs;
         cachedBatteryMv = batteryMv;
@@ -38,10 +46,21 @@ final class Nx809jBatteryTelemetry {
         this.oemType = wired && oemType >= 0 ? oemType : UNKNOWN;
         sohRaw = soh > 0 && soh <= 10_000 ? soh : UNKNOWN;
 
-        // POWER_SUPPLY_POWER_NOW overflows on this device. Never use it or infer
-        // pack scaling. mV * µA / 1,000 and µV * µA / 1,000,000 both yield µW.
-        batteryProxyUw = batteryMv > 0 && batteryUa > 0
+        // Do not trust the prebuilt kernel's power_now or assume a 2S multiplier.
+        // The live reads are independent (not atomic); keep the HAL callback for diagnosis only.
+        this.liveBatteryUv = liveBatteryUv == Integer.MIN_VALUE ? UNKNOWN : liveBatteryUv;
+        this.liveBatteryUa = liveBatteryUa;
+        liveBatteryUw = signedBatteryPowerUw(liveBatteryUv, liveBatteryUa);
+        capacityRetentionBasisPoints = retentionBasisPoints(fullUah, designUah);
+        // For live USB validation, only compare against a freshly read, valid
+        // battery pair. A stale HAL current must never reject a new adapter sample.
+        // Broadcasts keep the existing cached proxy when fresh.
+        final long age = ageMs(sampleAtMs, halAtMs);
+        final long cachedProxyUw = batteryMv > 0 && batteryUa > 0
+                && (sampleAtMs == UNKNOWN || (age >= 0 && age <= 5000))
                 ? (long) batteryMv * batteryUa / 1_000L : UNKNOWN;
+        batteryProxyUw = liveRead && liveBatteryUw != UNKNOWN_SIGNED_POWER
+                ? (liveBatteryUw > 0 ? liveBatteryUw : UNKNOWN) : cachedProxyUw;
         long candidate = (long) usbUv * usbUa / 1_000_000L;
         if (!wired) {
             usbReason = UsbReason.NOT_SAMPLED;
@@ -78,7 +97,32 @@ final class Nx809jBatteryTelemetry {
     static Nx809jBatteryTelemetry sample(boolean wired, int usbUv, int usbUa,
             int batteryMv, int batteryUa, int oemType, int soh, long halAtMs, long sampleAtMs) {
         return new Nx809jBatteryTelemetry(wired, usbUv, usbUa, batteryMv, batteryUa,
-                oemType, soh, halAtMs, sampleAtMs);
+                oemType, soh, halAtMs, sampleAtMs,
+                Integer.MIN_VALUE, Integer.MIN_VALUE, UNKNOWN, UNKNOWN, false);
+    }
+
+    static Nx809jBatteryTelemetry live(boolean wired, int usbUv, int usbUa,
+            int cachedBatteryMv, int cachedBatteryUa, int oemType, int soh,
+            long halAtMs, long sampleAtMs, int batteryUv, int batteryUa,
+            int fullUah, int designUah) {
+        return new Nx809jBatteryTelemetry(wired, usbUv, usbUa, cachedBatteryMv,
+                cachedBatteryUa, oemType, soh, halAtMs, sampleAtMs,
+                batteryUv, batteryUa, fullUah, designUah, true);
+    }
+
+    static long signedBatteryPowerUw(int uv, int ua) {
+        // Reject absent sentinels and implausible inputs, not valid negative current.
+        if (uv < 2_000_000 || uv > 10_000_000 || ua < -30_000_000 || ua > 30_000_000) {
+            return UNKNOWN_SIGNED_POWER;
+        }
+        return (long) uv * ua / 1_000_000L;
+    }
+
+    static int retentionBasisPoints(int fullUah, int designUah) {
+        // Capacity retention is a distinct estimate, never an OEM SOH replacement.
+        if (fullUah <= 0 || designUah <= 0) return UNKNOWN;
+        long result = (long) fullUah * 10_000L / designUah;
+        return result <= Integer.MAX_VALUE ? (int) result : UNKNOWN;
     }
 
     long packedUsbSample() {
@@ -106,6 +150,10 @@ final class Nx809jBatteryTelemetry {
                 + " batteryProxyUw=" + batteryProxyUw + " oemTypeRaw=" + oemType
                 + " sohRaw=" + sohRaw + " rawUsbUv=" + rawUsbUv + " rawUsbUa=" + rawUsbUa
                 + " usbReason=" + usbReason + " cachedBatteryMv=" + cachedBatteryMv
-                + " cachedBatteryUa=" + cachedBatteryUa;
+                + " cachedBatteryUa=" + cachedBatteryUa
+                + " liveBatteryUv=" + liveBatteryUv
+                + " liveBatteryUa=" + (liveBatteryUa == Integer.MIN_VALUE ? "unknown" : liveBatteryUa)
+                + " liveBatterySignedUw=" + (liveBatteryUw == UNKNOWN_SIGNED_POWER ? "unknown" : liveBatteryUw)
+                + " capacityRetentionBp=" + capacityRetentionBasisPoints;
     }
 }

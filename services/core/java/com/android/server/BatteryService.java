@@ -1193,8 +1193,7 @@ public final class BatteryService extends SystemService {
     private Nx809jBatteryTelemetry mNx809jLive = Nx809jBatteryTelemetry.unknown();
 
     private boolean nx809jCanSampleLocked() {
-        return mOemChargeInfoReady && !mUpdatesStopped && mHealthInfo != null
-                && (mHealthInfo.chargerAcOnline || mHealthInfo.chargerUsbOnline);
+        return mOemChargeInfoReady && !mUpdatesStopped && mHealthInfo != null;
     }
 
     // Called only by privileged on-demand readers; no periodic system_server work.
@@ -1206,6 +1205,9 @@ public final class BatteryService extends SystemService {
             final long sampleAt;
             final int batteryMv;
             final int batteryUa;
+            final boolean wired;
+            final int fullUah;
+            final int designUah;
             synchronized (mLock) {
                 if (!nx809jCanSampleLocked()) {
                     mNx809jLiveAt = -1;
@@ -1220,12 +1222,25 @@ public final class BatteryService extends SystemService {
                 halAt = mNx809jHalAt;
                 batteryMv = mHealthInfo.batteryVoltageMillivolts;
                 batteryUa = mHealthInfo.batteryCurrentMicroamps;
+                wired = mHealthInfo.chargerAcOnline || mHealthInfo.chargerUsbOnline;
+                fullUah = mHealthInfo.batteryFullChargeUah;
+                designUah = mHealthInfo.batteryFullChargeDesignCapacityUah;
             }
-            Nx809jBatteryTelemetry sample = Nx809jBatteryTelemetry.sample(true,
-                    readUsbSupplyInt(USB_VOLTAGE_PATH), readUsbSupplyInt(USB_CURRENT_PATH),
-                    batteryMv, batteryUa,
-                    readUsbSupplyInt("/sys/class/qcom-battery/oem_charger_type"),
-                    readUsbSupplyInt("/sys/class/qcom-battery/soh"), halAt, sampleAt);
+            // Read each electrical node only once, outside mLock. No new polling,
+            // sysfs writes, or HAL refresh callbacks; permission failures remain unknown.
+            final int liveBatteryUv = readUsbSupplyInt(BATT_VOLTAGE_PATH);
+            final int liveBatteryUa = readUsbSupplyInt(BATT_CURRENT_PATH);
+            final int usbOnline = wired
+                    ? readUsbSupplyInt("/sys/class/power_supply/usb/online") : 0;
+            final boolean sampleUsb = wired && usbOnline != 0;
+            final int usbUv = sampleUsb ? readUsbSupplyInt(USB_VOLTAGE_PATH) : 0;
+            final int usbUa = sampleUsb ? readUsbSupplyInt(USB_CURRENT_PATH) : 0;
+            final int oemType = sampleUsb
+                    ? readUsbSupplyInt("/sys/class/qcom-battery/oem_charger_type") : -1;
+            Nx809jBatteryTelemetry sample = Nx809jBatteryTelemetry.live(sampleUsb, usbUv, usbUa,
+                    batteryMv, batteryUa, oemType,
+                    readUsbSupplyInt("/sys/class/qcom-battery/soh"), halAt, sampleAt,
+                    liveBatteryUv, liveBatteryUa, fullUah, designUah);
             synchronized (mLock) {
                 if (!nx809jCanSampleLocked() || generation != mNx809jPlugGeneration) {
                     mNx809jLiveAt = -1;
