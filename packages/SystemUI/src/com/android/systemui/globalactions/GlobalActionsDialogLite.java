@@ -921,6 +921,10 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             }
         }
 
+        if (CaptureRmLogAction.isAvailable(mContext, mUserTracker.getUserId())) {
+            addIfShouldShowAction(tempActions, new CaptureRmLogAction());
+        }
+
         // Power off and Restart live on the hero card. Emergency goes last, full width, and never
         // into the overflow.
         mHeroPower = tempActions.remove(shutdownAction) ? shutdownAction : null;
@@ -1490,6 +1494,45 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             return false;
         }
 
+    }
+
+    /** NX809J-only RedMagicControl log capture; do not expose private logs on keyguard. */
+    class CaptureRmLogAction extends SinglePressAction {
+        private static final String RMC_PACKAGE = "com.nubia.rmcontrol";
+
+        static boolean isAvailable(Context context, int userId) {
+            if (!"NX809J".equalsIgnoreCase(Build.DEVICE)
+                    && !"canoe".equalsIgnoreCase(Build.DEVICE)) return false;
+            if (Settings.Secure.getIntForUser(context.getContentResolver(),
+                    "rm_powermenu_log", 1, userId) == 0) return false;
+            try {
+                return context.getPackageManager().getApplicationInfoAsUser(
+                        RMC_PACKAGE, 0, userId).enabled;
+            } catch (PackageManager.NameNotFoundException e) {
+                return false;
+            }
+        }
+
+        CaptureRmLogAction() {
+            super(com.android.systemui.res.R.drawable.ic_global_actions_bugreport,
+                    com.android.systemui.res.R.string.nx809j_capture_log);
+        }
+
+        @Override public void onPress() {
+            final int userId = mUserTracker.getUserId();
+            mHandler.postDelayed(() -> {
+                if (userId == mUserTracker.getUserId()
+                        && CaptureRmLogAction.isAvailable(mContext, userId)) {
+                    mContext.sendBroadcastAsUser(
+                            new Intent("com.nubia.rmcontrol.CAPTURE_LOG").setPackage(RMC_PACKAGE)
+                                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
+                            UserHandle.of(userId));
+                }
+            }, mDialogPressDelay);
+        }
+
+        @Override public boolean showDuringKeyguard() { return false; }
+        @Override public boolean showBeforeProvisioning() { return false; }
     }
 
     @VisibleForTesting

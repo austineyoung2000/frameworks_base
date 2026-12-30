@@ -17,11 +17,16 @@ package com.android.server.wm;
 
 import android.app.ActivityManager;
 import android.app.IActivityManager;
+import android.app.GameManager;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.os.RemoteException;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Slog;
@@ -44,6 +49,53 @@ class GameStateDispatcher {
     private final Context mContext;
     private final IActivityManager mActivityManager;
 
+    private static final boolean NX809J = "NX809J".equalsIgnoreCase(Build.DEVICE)
+            || "canoe".equalsIgnoreCase(Build.DEVICE);
+    private final Handler mRmHandler = new Handler(Looper.getMainLooper());
+    private String mRmPackage;
+    private int mRmUser = UserHandle.USER_NULL;
+    private final Runnable mRmRefresh = new Runnable() {
+        @Override public void run() {
+            if (mRmPackage == null || mRmUser != ActivityManager.getCurrentUser()) {
+                updateRmHardware(false, false);
+                return;
+            }
+            boolean perf = false;
+            try {
+                final Context userContext = mContext.createContextAsUser(
+                        UserHandle.of(mRmUser), 0);
+                final GameManager gm = userContext.getSystemService(GameManager.class);
+                perf = gm != null && gm.getGameMode(mRmPackage)
+                        == GameManager.GAME_MODE_PERFORMANCE;
+            } catch (RuntimeException e) {
+                Slog.w(TAG, "Cannot read the selected game mode", e);
+            }
+            updateRmHardware(true, perf);
+            mRmHandler.postDelayed(this, 2000);
+        }
+    };
+
+    private void updateRmHardware(boolean front, boolean perf) {
+        if (!front) perf = false;
+        try {
+            SystemProperties.set("sys.rm.game_perf", perf ? "1" : "0");
+            SystemProperties.set("sys.rm.game_front", front ? "1" : "0");
+        } catch (RuntimeException e) {
+            Slog.w(TAG, "NX809J game state publish failed", e);
+        }
+    }
+
+    private void queueRmGame(String packageName, int userId) {
+        if (!NX809J) return;
+        mRmHandler.post(() -> {
+            mRmHandler.removeCallbacks(mRmRefresh);
+            mRmPackage = packageName;
+            mRmUser = userId;
+            updateRmHardware(packageName != null, false);
+            if (packageName != null) mRmRefresh.run();
+        });
+    }
+
     private int mSessionUserId = UserHandle.USER_NULL;
 
     GameStateDispatcher(Context context) {
@@ -52,6 +104,7 @@ class GameStateDispatcher {
     }
 
     void dispatchGameState(boolean active, String packageName) {
+        if (!active) queueRmGame(null, UserHandle.USER_NULL);
         final int userId;
         if (active) {
             userId = ActivityManager.getCurrentUser();
@@ -80,6 +133,7 @@ class GameStateDispatcher {
     }
 
     void clearGameState() {
+        queueRmGame(null, UserHandle.USER_NULL);
         final UserManagerInternal userManager =
                 LocalServices.getService(UserManagerInternal.class);
         if (userManager == null) {
@@ -117,9 +171,13 @@ class GameStateDispatcher {
             final ComponentName result = mActivityManager.startService(null, intent, null, false,
                     mContext.getOpPackageName(), mContext.getAttributionTag(), userId);
             if (result == null) {
+                queueRmGame(null, UserHandle.USER_NULL);
                 Slog.w(TAG, "GameSpace session service not found");
+            } else {
+                queueRmGame(packageName, userId);
             }
         } catch (RemoteException | RuntimeException e) {
+            queueRmGame(null, UserHandle.USER_NULL);
             Slog.w(TAG, "Failed to start GameSpace session", e);
         }
     }

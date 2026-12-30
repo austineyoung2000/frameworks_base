@@ -16,6 +16,8 @@
 
 package com.android.systemui.camera
 
+import android.os.Build
+import android.provider.Settings
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -46,17 +48,38 @@ class CameraIntents {
             return null
         }
 
+        private fun selectedCamera(context: Context, userId: Int, action: String): String? {
+            if (!Build.DEVICE.equals("NX809J", ignoreCase = true)
+                    && !Build.DEVICE.equals("canoe", ignoreCase = true)) {
+                return getOverrideCameraPackage(context, userId)
+            }
+            val picked = Settings.Secure.getStringForUser(context.contentResolver,
+                    "rm_camera_gesture_pkg", userId)
+            if (picked == "auto") return null
+            if (!picked.isNullOrEmpty()) {
+                try {
+                    val userContext = context.createContextAsUser(android.os.UserHandle.of(userId), 0)
+                    val intent = Intent(action).setPackage(picked)
+                    if (userContext.packageManager.resolveActivity(intent,
+                            PackageManager.MATCH_DEFAULT_ONLY) != null) return picked
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "Cannot resolve chosen camera", e)
+                }
+            }
+            return getOverrideCameraPackage(context, userId)
+        }
+
         @JvmStatic
         fun getInsecureCameraIntent(context: Context, userId: Int): Intent {
             val intent = Intent(DEFAULT_INSECURE_CAMERA_INTENT_ACTION)
-            getOverrideCameraPackage(context, userId)?.let { intent.setPackage(it) }
+            selectedCamera(context, userId, intent.action!!)?.let { intent.setPackage(it) }
             return intent
         }
 
         @JvmStatic
         fun getSecureCameraIntent(context: Context, userId: Int): Intent {
             val intent = Intent(DEFAULT_SECURE_CAMERA_INTENT_ACTION)
-            getOverrideCameraPackage(context, userId)?.let { intent.setPackage(it) }
+            selectedCamera(context, userId, intent.action!!)?.let { intent.setPackage(it) }
             return intent.addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
         }
 
