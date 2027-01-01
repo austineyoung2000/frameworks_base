@@ -17,6 +17,7 @@
 package android.hardware.camera2.impl;
 
 import android.annotation.NonNull;
+import android.app.ActivityThread;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.graphics.ImageFormat;
 import android.graphics.Point;
@@ -325,6 +326,7 @@ public class CameraMetadataNative implements Parcelable {
     }
 
     private static final String TAG = "CameraMetadataJV";
+    private static final String XIAOMI_CAMERA = "com.android.camera";
     private static final boolean DEBUG = false;
 
     // this should be in sync with HAL_PIXEL_FORMAT_BLOB defined in graphics.h
@@ -536,7 +538,12 @@ public class CameraMetadataNative implements Parcelable {
             return;
         }
 
-        setBase(key, value);
+        try {
+            setBase(key, value);
+        } catch (RuntimeException e) {
+            if (!XIAOMI_CAMERA.equals(ActivityThread.currentPackageName())) throw e;
+            Log.w(TAG, "Skipped " + key.getName() + ": " + e.getMessage());
+        }
     }
 
     public <T> void set(CaptureRequest.Key<T> key, T value) {
