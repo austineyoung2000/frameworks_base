@@ -4,9 +4,12 @@ package com.android.internal.policy;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Shader;
+
+import com.android.internal.graphics.ColorUtils;
 
 import java.util.Random;
 
@@ -17,11 +20,11 @@ public final class RrFracture {
     private final Shard[] mShards;
     private final Bitmap mPage;
 
-    public RrFracture(Bitmap page) {
+    public RrFracture(Bitmap page, int accent) {
         mPage = page;
         mGlass.setShader(new BitmapShader(page, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
         mEdge.setStyle(Paint.Style.STROKE);
-        mEdge.setColor(0xffffedf6);
+        mEdge.setColor(ColorUtils.blendARGB(Color.WHITE, accent, 0.08f));
         int w = page.getWidth();
         int h = page.getHeight();
         float unit = Math.min(w, h);
@@ -74,11 +77,6 @@ public final class RrFracture {
             float travel = u * (float) Math.sqrt(u);
             float alpha = Math.min(1f, (1f - u) * 2.6f);
             mGlass.setAlpha(Math.round(255f * alpha));
-            if (u == 0f) {
-                // Stationary shards already use page coordinates and have no edge.
-                canvas.drawPath(s.path, mGlass);
-                continue;
-            }
             int save = canvas.save();
             canvas.translate(s.cx + s.dx * travel, s.cy + s.dy * travel);
             canvas.rotate(s.spin * u);

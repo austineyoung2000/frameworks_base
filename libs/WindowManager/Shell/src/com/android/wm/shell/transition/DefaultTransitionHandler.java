@@ -93,7 +93,6 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.UserHandle;
 import android.util.ArrayMap;
-import android.util.Log;
 import android.view.SurfaceControl;
 import android.view.WindowManager;
 import android.view.animation.Animation;
@@ -207,6 +206,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
 
         TransitionAnimation.initAttributeCache(mContext, mMainHandler);
         mRoundedContentBounds.init();
+        RrAnimationStyle.watch(mContext);
     }
 
     private void updateEnterpriseThumbnailDrawable() {
@@ -676,9 +676,6 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                                 : null);
                 if (a instanceof RrPixelDissolve pixels && !mRotator.isRotated(change)
                         && (isTask || isActivity)) {
-                    Log.i("RrPixelDissolve", "Selected surface effect: appear="
-                            + (rrHome != null ? rrHome.opening : TransitionUtil.isOpeningType(type))
-                            + " entering=" + pixels.isEntering() + " mode=" + mode);
                     // A mask must not depend on its live source's relative Z/visibility.
                     // In particular, the previous forward-destructive layer (2 * count + 1)
                     // could tie the new page for topmost Z and hide the whole effect.
@@ -695,15 +692,9 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                         // ordering inside an unrelated parent task/display hierarchy.
                         startTransaction.setLayer(change.getLeash(), foregroundLayer);
                     }
-                    Log.i("RrPixelDissolve", "Compositing: foreground=" + foregroundLayer
-                            + " mask=" + maskLayer + " wrapped=" + wrapped
-                            + " participant=" + i + "/" + count);
                     pixels.prepare(change.getLeash(), effectParent, clipRect, animRelOffset,
                             maskLayer, change.getEndDisplayId(), startTransaction,
-                            finishTransaction, winAnim.getAnimator(), mAnimExecutor,
-                            RrAnimationStyle.thermalLevel(mContext));
-                } else if (a instanceof RrPixelDissolve) {
-                    Log.i("RrPixelDissolve", "Using window fade: rotated or non-app change");
+                            finishTransaction, winAnim.getAnimator(), mAnimExecutor);
                 } else if (a instanceof RrPixelDissolve.Backdrop) {
                     // The opposite page must already be visible when holes appear in the mask,
                     // including during the capture gate. Never wait for its first animation tick.
@@ -1052,7 +1043,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
             @NonNull TransitionInfo info, @NonNull TransitionInfo.Change change,
             int wallpaperTransit, boolean isDreamTransition, @Nullable RrHomeTransition rrHome) {
         Animation a;
-        Animation rrAnimation = null;
+        Animation rrAnimation;
 
         final int flags = info.getFlags();
         final int changeMode = change.getMode();
@@ -1085,12 +1076,10 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
             a = mTransitionAnimation.createRelaunchAnimation(endBounds, mInsets, endBounds);
         } else if (rrHome != null && (change == rrHome.app || change == rrHome.home)) {
             final int style = RrAnimationStyle.style(mContext,
-                    RrAnimationStyle.windowKey(rrHome.opening), UserHandle.USER_CURRENT);
-            final int speed = RrAnimationStyle.speed(mContext, RrAnimationStyle.WINDOW_SPEED,
-                    UserHandle.USER_CURRENT);
-            rrAnimation = change == rrHome.home ? createRrBackdropAnimation(style, speed)
+                    RrAnimationStyle.windowKey(rrHome.opening));
+            final int speed = RrAnimationStyle.speed(mContext, RrAnimationStyle.WINDOW_SPEED);
+            a = change == rrHome.home ? createRrBackdropAnimation(style, speed)
                     : createRrForegroundAnimation(style, rrHome.opening, speed);
-            a = rrAnimation;
         } else if ((rrAnimation = loadRrWindowAnimation(type, info, change, isDreamTransition)) != null) {
             a = rrAnimation;
         } else if (overrideType == ANIM_CUSTOM
@@ -1129,32 +1118,10 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                 a.initialize(animationRange.width(), animationRange.height(),
                         endBounds.width(), endBounds.height());
             }
-            // Allow the slowest supported RR window speed before applying system scale.
-            a.restrictDuration(rrAnimation == null ? MAX_ANIMATION_DURATION
-                    : Math.max(MAX_ANIMATION_DURATION, RrAnimationStyle.duration(
-                            RrAnimationStyle.WINDOW_DURATION_MS, RrAnimationStyle.MIN_SPEED)));
+            a.restrictDuration(MAX_ANIMATION_DURATION);
             a.scaleCurrentDuration(mTransitionAnimationScaleSetting);
         }
         return a;
-    }
-
-    /** Keep selected ordinary window transitions together in the RR-aware handler. */
-    boolean hasSelectedRrWindowTransition(TransitionInfo info) {
-        if (getSelectedRrHomeTransition(info) != null) return true;
-        if (!canApplyRrWindowAnimation(info)) return false;
-        final int type = getTransitionTypeFromInfo(info);
-        final boolean opening = TransitionUtil.isOpeningType(type);
-        if (!TransitionUtil.isOpenOrCloseMode(type) || RrAnimationStyle.style(mContext,
-                RrAnimationStyle.windowKey(opening), UserHandle.USER_CURRENT)
-                == RrAnimationStyle.DEFAULT) return false;
-        boolean hasEligible = false;
-        for (TransitionInfo.Change change : info.getChanges()) {
-            if (isRrAppChange(info, change)) {
-                if (!isRrAppOption(change)) return false;
-                hasEligible = true;
-            }
-        }
-        return hasEligible;
     }
 
     private boolean canApplyRrWindowAnimation(TransitionInfo info) {
@@ -1174,12 +1141,13 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
 
     @Nullable
     RrHomeTransition getSelectedRrHomeTransition(TransitionInfo info) {
-        if (mTransitionAnimationScaleSetting == 0f || isAnimationsDisabledForAnyDisplay(info)
+        if (!RrAnimationStyle.isEnabled(mContext) || mTransitionAnimationScaleSetting == 0f
+                || isAnimationsDisabledForAnyDisplay(info)
                 || TransitionUtil.isAllNoAnimation(info) || TransitionUtil.isAllStationary(info)
                 || TransitionUtil.isDreamTransition(info)) return null;
         RrHomeTransition home = RrHomeTransition.find(info, this::isRrAppOption);
         return home != null && RrAnimationStyle.style(mContext,
-                RrAnimationStyle.windowKey(home.opening), UserHandle.USER_CURRENT)
+                RrAnimationStyle.windowKey(home.opening))
                 != RrAnimationStyle.DEFAULT ? home : null;
     }
 
@@ -1268,33 +1236,14 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
         if (!TransitionUtil.isOpenOrCloseMode(type)) return null;
         final boolean opening = TransitionUtil.isOpeningType(type);
         final boolean enteringChange = TransitionUtil.isOpeningType(change.getMode());
-        final int style = RrAnimationStyle.style(mContext,
-                RrAnimationStyle.windowKey(opening), UserHandle.USER_CURRENT);
+        final int style = RrAnimationStyle.style(mContext, RrAnimationStyle.windowKey(opening));
         if (style == RrAnimationStyle.DEFAULT) return null;
-        final boolean eligibleTransition = canApplyRrWindowAnimation(info) && !isDreamTransition;
-        final boolean eligibleChange = isRrAppChange(info, change);
-        final boolean eligibleOption = eligibleChange && isRrAppOption(change);
-        if (!eligibleTransition || !eligibleOption) {
-            if (RrAnimationStyle.isSurfaceStyle(style)
-                    && (change.getTaskInfo() != null || change.getActivityComponent() != null)) {
-                Log.i("RrPixelDissolve", "Skipped surface effect: style=" + style
-                        + " appear=" + opening + " mode=" + change.getMode()
-                        + " transition=" + eligibleTransition + " change=" + eligibleChange
-                        + " options=" + eligibleOption);
-            }
-            return null;
-        }
+        if (!canApplyRrWindowAnimation(info) || isDreamTransition
+                || !isRrAppChange(info, change) || !isRrAppOption(change)) return null;
         for (TransitionInfo.Change other : info.getChanges()) {
-            if (isRrAppChange(info, other) && !isRrAppOption(other)) {
-                if (RrAnimationStyle.isSurfaceStyle(style)) {
-                    Log.i("RrPixelDissolve", "Skipped surface effect: app-owned animation"
-                            + " style=" + style + " appear=" + opening);
-                }
-                return null;
-            }
+            if (isRrAppChange(info, other) && !isRrAppOption(other)) return null;
         }
-        final int speed = RrAnimationStyle.speed(mContext,
-                RrAnimationStyle.WINDOW_SPEED, UserHandle.USER_CURRENT);
+        final int speed = RrAnimationStyle.speed(mContext, RrAnimationStyle.WINDOW_SPEED);
         final boolean destroyOutgoing = opening && RrAnimationStyle.destroysOutgoingWindow(style)
                 && hasRrOpeningPair(info, change);
         final boolean foreground = destroyOutgoing ? !enteringChange : enteringChange == opening;
@@ -1309,16 +1258,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
 
     private Animation createRrForegroundAnimation(int style, boolean entering, int speed) {
         if (RrAnimationStyle.isSurfaceStyle(style)) {
-            if (RrAnimationStyle.isSignatureStyle(style)) {
-                return new RrPixelDissolve(entering, speed, style,
-                        RrAnimationStyle.signatureAccent(mContext));
-            }
-            int accent = (style == RrAnimationStyle.GRAVITY_WELL
-                    || style == RrAnimationStyle.PRISM_SHIFT
-                    || style == RrAnimationStyle.DOMINO || style == RrAnimationStyle.INK_BLEED
-                    || style == RrAnimationStyle.TIME_ECHO)
-                    ? RrAnimationStyle.gravityAccent(mContext) : 0;
-            return new RrPixelDissolve(entering, speed, style, accent);
+            return new RrPixelDissolve(entering, speed, style, RrAnimationStyle.accent(mContext));
         }
         return RrAnimationStyle.windowAnimation(style, entering, speed);
     }
