@@ -8,6 +8,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import com.android.internal.policy.RrAnimationStyle;
+
 import org.junit.Test;
 
 public class RrSurfaceResolutionTest {
@@ -96,6 +98,25 @@ public class RrSurfaceResolutionTest {
         assertFalse(RrSurfaceResolution.choose(71, 8, 1600, 2560, false, false).isScaled());
         assertFalse(RrSurfaceResolution.choose(72, 7, 1600, 2560, false, false).isScaled());
         assertFalse(RrSurfaceResolution.choose(71, 7, 800, 2560, false, false).isScaled());
+    }
+
+    @Test
+    public void heavySignatureStartsConservativeAndCanRecoverFullQuality() {
+        for (int style : new int[] {RrAnimationStyle.PHOENIX, RrAnimationStyle.RESURRECTION,
+                RrAnimationStyle.NEURAL_SURGE, RrAnimationStyle.RR_OVERDRIVE}) {
+            RrSurfaceResolution.Plan plan = RrSurfaceResolution.choose(809, style, 1216, 2688,
+                    false, true);
+            assertEquals(1, plan.level);
+            assertTrue(plan.isScaled());
+            for (int i = 0; i < 3; i++) assertEquals(1, plan.report(fastFrames()));
+            assertEquals(0, plan.report(fastFrames()));
+            assertFalse(RrSurfaceResolution.choose(809, style, 1216, 2688,
+                    false, true).isScaled());
+        }
+        assertFalse(RrSurfaceResolution.choose(809, RrAnimationStyle.TIME_ECHO, 1216, 2688,
+                false, true).isScaled());
+        assertFalse(RrSurfaceResolution.choose(809, RrAnimationStyle.PULSE_COLLAPSE,
+                1216, 2688, false, true).isScaled());
     }
 
     private static RrSurfaceResolution.FrameStats slowFrames() {
