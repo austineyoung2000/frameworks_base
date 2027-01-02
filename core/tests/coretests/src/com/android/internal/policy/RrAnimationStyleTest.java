@@ -6,7 +6,14 @@ package com.android.internal.policy;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertNotSame;
 
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
+import android.graphics.RuntimeShader;
+import android.graphics.Shader;
 import android.view.animation.Animation;
 import android.view.animation.Transformation;
 
@@ -25,7 +32,7 @@ public class RrAnimationStyleTest {
 
     @Test
     public void destructiveWindowEffectsUseOutgoingPage() {
-        for (int style = RrAnimationStyle.DEFAULT; style <= RrAnimationStyle.TIME_ECHO; style++) {
+        for (int style = RrAnimationStyle.DEFAULT; style <= RrAnimationStyle.MAX_STYLE; style++) {
             assertEquals(style == RrAnimationStyle.FRACTURE
                             || style == RrAnimationStyle.PIXEL_DISSOLVE,
                     RrAnimationStyle.destroysOutgoingWindow(style));
@@ -47,7 +54,7 @@ public class RrAnimationStyleTest {
                 RrAnimationStyle.TOAST_IN,
                 RrAnimationStyle.TOAST_OUT, RrAnimationStyle.POWER_IN, RrAnimationStyle.POWER_OUT};
         for (int style = RrAnimationStyle.PIXEL_DISSOLVE;
-                style <= RrAnimationStyle.TIME_ECHO; style++) {
+                style <= RrAnimationStyle.MAX_STYLE; style++) {
             for (String key : keys) {
                 assertEquals(style, RrAnimationStyle.validatedStyle(key, style));
             }
@@ -58,6 +65,30 @@ public class RrAnimationStyleTest {
                 RrAnimationStyle.validatedStyle(RrAnimationStyle.TOAST_IN, RrAnimationStyle.FLIP));
         assertEquals(RrAnimationStyle.DEFAULT,
                 RrAnimationStyle.validatedStyle(RrAnimationStyle.POWER_OUT, Integer.MAX_VALUE));
+    }
+
+    @Test
+    public void signatureMasksBindAndRecycleThroughUpstreamCache() {
+        Bitmap src = Bitmap.createBitmap(8, 16, Bitmap.Config.ARGB_8888);
+        Shader page = new BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        for (int style = RrAnimationStyle.PULSE_COLLAPSE;
+                style <= RrAnimationStyle.MAX_STYLE; style++) {
+            assertTrue(RrAnimationStyle.isSignatureStyle(style));
+            assertTrue(RrAnimationStyle.usesAccent(style));
+            RuntimeShader first = RrAnimationStyle.obtainMask(style, 0xff336699);
+            RuntimeShader concurrent = RrAnimationStyle.obtainMask(style, 0xff339966);
+            assertNotSame(first, concurrent);
+            first.setInputShader("page", page);
+            first.setFloatUniform("size", 8f, 16f);
+            first.setFloatUniform("visibility", .5f);
+            RrAnimationStyle.recycleMask(style, concurrent);
+            RrAnimationStyle.recycleMask(style, first);
+            RuntimeShader reused = RrAnimationStyle.obtainMask(style, 0xff993366);
+            assertSame(first, reused);
+            RrAnimationStyle.recycleMask(style, reused);
+        }
+        assertFalse(RrAnimationStyle.isSurfaceStyle(RrAnimationStyle.MAX_STYLE + 1));
+        assertFalse(RrAnimationStyle.isSignatureStyle(RrAnimationStyle.TIME_ECHO));
     }
 
     @Test

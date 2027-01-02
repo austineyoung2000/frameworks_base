@@ -4,6 +4,8 @@
  */
 package com.android.wm.shell.transition;
 
+import com.android.internal.policy.RrAnimationStyle;
+
 import java.util.LinkedHashMap;
 
 /** Resolution budget for RR mask buffers, independent of screen geometry and animation speed. */
@@ -33,13 +35,20 @@ final class RrSurfaceResolution {
                 lowMemory, highQuality);
         Profile profile = sProfiles.get(key);
         if (profile == null) {
-            profile = new Profile(lowMemory, highQuality);
+            profile = new Profile(lowMemory, highQuality, isHeavySignature(style));
             sProfiles.put(key, profile);
             if (sProfiles.size() > MAX_PROFILES) {
                 sProfiles.remove(sProfiles.keySet().iterator().next());
             }
         }
         return profile.plan(width, height);
+    }
+
+    // The original multi-tap and nested-loop effects start one step below full quality.
+    // The upstream feedback still restores full resolution after sustained smooth runs.
+    static boolean isHeavySignature(int style) {
+        return style == RrAnimationStyle.PHOENIX || style == RrAnimationStyle.RESURRECTION
+                || style == RrAnimationStyle.NEURAL_SURGE || style == RrAnimationStyle.RR_OVERDRIVE;
     }
 
     /** The dimensions and transformation stay fixed for the whole transition. */
@@ -99,9 +108,13 @@ final class RrSurfaceResolution {
         private int mFastRuns;
 
         Profile(boolean lowMemory, boolean highQuality) {
+            this(lowMemory, highQuality, false);
+        }
+
+        Profile(boolean lowMemory, boolean highQuality, boolean heavySignature) {
             mLowMemory = lowMemory;
             mHighQuality = highQuality && !lowMemory;
-            mLevel = lowMemory ? 1 : 0;
+            mLevel = lowMemory || heavySignature ? 1 : 0;
         }
 
         synchronized Plan plan(int width, int height) {

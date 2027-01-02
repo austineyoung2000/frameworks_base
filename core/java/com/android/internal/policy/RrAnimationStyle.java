@@ -69,6 +69,30 @@ public final class RrAnimationStyle {
     public static final int DOMINO = 12;
     public static final int INK_BLEED = 13;
     public static final int TIME_ECHO = 14;
+    public static final int PULSE_COLLAPSE = 15;
+    public static final int RESURRECTION_RIFT = 16;
+    public static final int HEARTBEAT_SHOCKWAVE = 17;
+    public static final int PHOENIX = 18;
+    public static final int RESURRECTION = 19;
+    public static final int RR_ECLIPSE = 20;
+    public static final int NEURAL_SURGE = 21;
+    public static final int FLATLINE = 22;
+    public static final int QUANTUM_STITCH = 23;
+    public static final int RR_OVERDRIVE = 24;
+    public static final int SINGULARITY = 25;
+    public static final int UNICORN_RUSH = 26;
+    public static final int HORN_SPLIT = 27;
+    public static final int KANGBOW = 28;
+    public static final int UNICORN_DUST = 29;
+    public static final int UNICORN_GATE = 30;
+    public static final int MANE_WAVE = 31;
+    public static final int STARDUST_SPIRAL = 32;
+    public static final int KANG_CROWN = 33;
+    public static final int SLIM_PIE = 34;
+    public static final int SIDEBAR_STACK = 35;
+    public static final int REAL_DARK = 36;
+    public static final int SLIM_RIBBON = 37;
+    public static final int MAX_STYLE = SLIM_RIBBON;
 
     public static final int MIN_SPEED = 50;
     public static final int MAX_SPEED = 150;
@@ -86,7 +110,7 @@ public final class RrAnimationStyle {
     private static final String[] KEYS = {ENABLED, WINDOW, WINDOW_EXIT, WINDOW_SPEED, TOAST_IN,
             TOAST_OUT, TOAST_SPEED, POWER_IN, POWER_OUT, POWER_SPEED, POWER_ACTION};
 
-    private static final RuntimeShader[] sMasks = new RuntimeShader[TIME_ECHO + 1];
+    private static final RuntimeShader[] sMasks = new RuntimeShader[MAX_STYLE + 1];
 
     private static volatile int[] sWatched;
 
@@ -683,7 +707,7 @@ public final class RrAnimationStyle {
     }
 
     public static boolean isSurfaceStyle(int style) {
-        return style >= PIXEL_DISSOLVE && style <= TIME_ECHO;
+        return style >= PIXEL_DISSOLVE && style <= MAX_STYLE;
     }
 
     // Use the live view as the shader input. Toast roots have no parent overlay and
@@ -732,10 +756,18 @@ public final class RrAnimationStyle {
     }
 
     public static boolean usesAccent(int style) {
-        return style >= LIQUID_PEEL && style <= TIME_ECHO;
+        return style >= LIQUID_PEEL && style <= MAX_STYLE;
+    }
+
+    /** Experimental effects with the same page/size/visibility contract as upstream. */
+    public static boolean isSignatureStyle(int style) {
+        return style >= PULSE_COLLAPSE && style <= MAX_STYLE;
     }
 
     public static RuntimeShader obtainMask(int style, int accent) {
+        if (!isSurfaceStyle(style)) {
+            throw new IllegalArgumentException("Unknown surface style " + style);
+        }
         RuntimeShader mask;
         synchronized (sMasks) {
             mask = sMasks[style];
@@ -754,6 +786,7 @@ public final class RrAnimationStyle {
     }
 
     private static RuntimeShader newMask(int style, int accent) {
+        if (isSignatureStyle(style)) return RrSignatureMasks.create(style, accent);
         switch (style) {
             case PIXEL_DISSOLVE: return pixelMask();
             case FRACTURE: return viewFractureMask();
